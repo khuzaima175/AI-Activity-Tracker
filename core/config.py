@@ -82,6 +82,29 @@ class AIConfig:
 
 
 @dataclass
+class FocusGuardianConfig:
+    enabled: bool = True
+    user_name: str = "Khuzaima"
+    focus_hours_start: str = "09:00"
+    focus_hours_end: str = "18:00"
+    nudge_threshold_minutes: int = 45
+    cooldown_minutes: int = 30
+    distraction_keywords: List[str] = field(
+        default_factory=lambda: [
+            "youtube",
+            "netflix",
+            "instagram",
+            "facebook",
+            "twitter",
+            "x.com",
+            "tiktok",
+            "reddit",
+            "twitch",
+        ]
+    )
+
+
+@dataclass
 class AppConfig:
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
     privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
@@ -89,6 +112,7 @@ class AppConfig:
     delivery: DeliveryConfig = field(default_factory=DeliveryConfig)
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     ai: AIConfig = field(default_factory=AIConfig)
+    guardian: FocusGuardianConfig = field(default_factory=FocusGuardianConfig)
 
 
 def load_config(config_path: Optional[Path] = None) -> AppConfig:
@@ -113,8 +137,8 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
 
     privacy_raw = raw_data.get("privacy", {})
     privacy = PrivacyConfig(
-        ignored_apps=[app.lower() for app in privacy_raw.get("ignored_apps", PrivacyConfig().ignored_apps)],
-        mask_titles=privacy_raw.get("mask_titles", PrivacyConfig().mask_titles),
+        ignored_apps=[str(app).lower() for app in privacy_raw.get("ignored_apps", [])],
+        mask_titles=privacy_raw.get("mask_titles", []),
     )
 
     storage_raw = raw_data.get("storage", {})
@@ -155,6 +179,20 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         api_key=api_key,
     )
 
+    guardian_raw = raw_data.get("guardian", {})
+    guardian = FocusGuardianConfig(
+        enabled=bool(guardian_raw.get("enabled", True)),
+        user_name=str(guardian_raw.get("user_name", "Khuzaima")),
+        focus_hours_start=str(guardian_raw.get("focus_hours_start", "09:00")),
+        focus_hours_end=str(guardian_raw.get("focus_hours_end", "18:00")),
+        nudge_threshold_minutes=int(guardian_raw.get("nudge_threshold_minutes", 45)),
+        cooldown_minutes=int(guardian_raw.get("cooldown_minutes", 30)),
+        distraction_keywords=guardian_raw.get(
+            "distraction_keywords",
+            ["youtube", "netflix", "instagram", "facebook", "twitter", "x.com", "tiktok", "reddit", "twitch"],
+        ),
+    )
+
     return AppConfig(
         tracker=tracker,
         privacy=privacy,
@@ -162,4 +200,5 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         delivery=delivery,
         schedule=schedule,
         ai=ai,
+        guardian=guardian,
     )

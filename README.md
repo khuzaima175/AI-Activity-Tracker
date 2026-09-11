@@ -12,6 +12,7 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 - 🔒 **100% Privacy-First & Offline Storage**: No screenshots, no video recordings, no third-party cloud analytics. Everything is stored locally in `data/temp_today.json` until the end-of-day distillation.
 - 🕒 **Exact Timestamp Tracking**: Tracks and reports exact time intervals (`[19:35 - 19:42]`) for all activities, videos, and focus blocks.
 - 🎬 **Smart Media Awareness**: Intelligently relaxes the idle threshold to 20 minutes when watching YouTube, Netflix, or media players, preventing false "Away from desk" flags while watching educational or entertainment content.
+- 🧘 **Focus Guardian & Rabbit Hole Nudge**: Proactively monitors continuous distraction time on entertainment/social media during your core focus hours (e.g. 09:00 - 18:00) and displays a friendly Windows Toast when you exceed 45 continuous minutes on YouTube/social feeds.
 - 🤖 **Executive AI Coach (Gemini 3.5 Flash Lite)**: Distills the entire day's flow into an 8-part narrative chronicle:
   1. 🌅 Narrative Day Story
   2. 📊 Focus & Energy Score (1–10)

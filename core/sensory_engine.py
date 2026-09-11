@@ -16,6 +16,7 @@ import win32gui
 import win32process
 
 from core.config import AppConfig
+from core.guardian import FocusGuardian
 from core.storage import ActivityStorage
 
 
@@ -47,6 +48,7 @@ class SensoryEngine:
         self.config = config
         self.storage = storage
         self.on_day_change = on_day_change
+        self.guardian = FocusGuardian(self.config.guardian)
 
         self._running = False
         self._paused = False
@@ -109,6 +111,7 @@ class SensoryEngine:
         if elapsed_sec > sleep_gap_threshold:
             print(f"[SensoryEngine] System sleep/gap detected: {elapsed_sec}s. Attributing to AFK.")
             self.storage.record_activity("AFK", "System Sleep / Hibernation", elapsed_sec, is_afk=True, force_flush=True)
+            self.guardian.check_and_nudge("AFK", "System Sleep", elapsed_sec, is_afk=True)
             return
 
         # 2. Check Input Idle Time (AFK) with Smart Media Awareness
@@ -132,6 +135,7 @@ class SensoryEngine:
             self.storage.record_activity("AFK", "Away From Keyboard / Idle", elapsed_sec, is_afk=True)
             self.current_window_process = "AFK"
             self.current_window_title = "Away From Keyboard"
+            self.guardian.check_and_nudge("AFK", "Away From Keyboard", elapsed_sec, is_afk=True)
             return
 
         # 3. Active Foreground Window Sampling
@@ -142,6 +146,7 @@ class SensoryEngine:
         self.storage.record_activity(proc_name, title, elapsed_sec, is_afk=False)
         self.current_window_process = proc_name
         self.current_window_title = title
+        self.guardian.check_and_nudge(proc_name, title, elapsed_sec, is_afk=False)
 
     def _loop(self) -> None:
         """Background sampling loop."""

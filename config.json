@@ -49,5 +49,24 @@
       "gemini-3.7-flash",
       "gemini-3.6-flash"
     ]
+  },
+  "guardian": {
+    "enabled": true,
+    "user_name": "Khuzaima",
+    "focus_hours_start": "09:00",
+    "focus_hours_end": "18:00",
+    "nudge_threshold_minutes": 45,
+    "cooldown_minutes": 30,
+    "distraction_keywords": [
+      "youtube",
+      "netflix",
+      "instagram",
+      "facebook",
+      "twitter",
+      "x.com",
+      "tiktok",
+      "reddit",
+      "twitch"
+    ]
   }
 }
