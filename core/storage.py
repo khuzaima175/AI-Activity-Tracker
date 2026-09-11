@@ -1,20 +1,23 @@
 """Crash-safe local storage for The Silent AI Daily Auditor.
 
-Implements atomic writes on Windows (using temporary file + os.replace)
-and the 'Next-Boot Recovery' pattern to audit missed days after sudden shutdowns.
+Implements atomic writes on Windows (using temporary file + os.replace),
+thread-safe access via RLock, retroactive AFK time reassignment,
+and non-destructive checkpointing for evening audits.
 """
 
+import copy
 from datetime import datetime, date
 import json
 import os
 from pathlib import Path
 import shutil
+import threading
 from typing import Any, Dict, List, Optional
 from core.config import StorageConfig
 
 
 class ActivityStorage:
-    """Manages crash-safe local persistence for daily tracked activity."""
+    """Manages crash-safe, thread-safe local persistence for daily tracked activity."""
 
     def __init__(self, config: StorageConfig):
         self.config = config
@@ -27,6 +30,7 @@ class ActivityStorage:
         self.reports_folder.mkdir(parents=True, exist_ok=True)
         self.archive_folder.mkdir(parents=True, exist_ok=True)
 
+        self._lock = threading.RLock()
         self.current_data: Dict[str, Any] = self._load_or_initialize()
         self._dirty: bool = False
         self._last_flush_time: float = 0.0
@@ -55,7 +59,6 @@ class ActivityStorage:
                 with open(self.temp_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, dict) and "date" in data:
-                        # If it's today's data, resume tracking
                         if data["date"] == self._get_today_str():
                             return data
             except Exception as e:
@@ -64,28 +67,28 @@ class ActivityStorage:
         return self._default_schema()
 
     def check_for_unaudited_previous_day(self) -> Optional[Dict[str, Any]]:
-        """Check if temp_today.json contains un-audited data from a previous day (e.g. yesterday)."""
-        if not self.temp_file.exists():
+        """Check if temp_today.json contains un-audited data from a previous day."""
+        with self._lock:
+            if not self.temp_file.exists():
+                return None
+
+            try:
+                with open(self.temp_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if not isinstance(data, dict):
+                        return None
+
+                    file_date = data.get("date")
+                    today_str = self._get_today_str()
+                    is_audited = data.get("audited", False)
+                    total_time = data.get("total_tracked_seconds", 0)
+
+                    if file_date and file_date != today_str and not is_audited and total_time > 60:
+                        return data
+            except Exception as e:
+                print(f"[Storage] Warning reading temp file for previous day audit: {e}")
+
             return None
-
-        try:
-            with open(self.temp_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if not isinstance(data, dict):
-                    return None
-
-                file_date = data.get("date")
-                today_str = self._get_today_str()
-                is_audited = data.get("audited", False)
-                total_time = data.get("total_tracked_seconds", 0)
-
-                # Previous day and not audited and has meaningful activity (>60s)
-                if file_date and file_date != today_str and not is_audited and total_time > 60:
-                    return data
-        except Exception as e:
-            print(f"[Storage] Warning reading temp file for previous day audit: {e}")
-
-        return None
 
     def record_activity(
         self,
@@ -95,114 +98,189 @@ class ActivityStorage:
         is_afk: bool = False,
         force_flush: bool = False,
     ) -> None:
-        """Record an interval of active window focus or AFK time."""
-        now = datetime.now()
-        today_str = self._get_today_str()
+        """Record an interval of active window focus or AFK time in a thread-safe manner."""
+        with self._lock:
+            now = datetime.now()
+            today_str = self._get_today_str()
 
-        # Day transition check while running continuously overnight
-        if self.current_data["date"] != today_str:
-            # We crossed midnight!
+            # Day transition check while running continuously overnight
+            if self.current_data["date"] != today_str:
+                self.flush()
+                return
+
+            self.current_data["last_updated"] = now.isoformat()
+            self.current_data["total_tracked_seconds"] += duration_seconds
+
+            if is_afk:
+                self.current_data["afk_seconds"] += duration_seconds
+                p_name = "AFK"
+                w_title = "Away From Keyboard / Idle"
+            else:
+                p_name = process_name or "Unknown"
+                w_title = window_title or "Untitled Window"
+
+            # Update per-app tally
+            activities = self.current_data.setdefault("activities", {})
+            app_dict = activities.setdefault(p_name, {})
+            app_dict[w_title] = app_dict.get(w_title, 0) + duration_seconds
+
+            # Update timeline blocks
+            blocks = self.current_data.setdefault("timeline_blocks", [])
+            time_str = now.strftime("%H:%M")
+
+            if blocks and blocks[-1]["process"] == p_name and blocks[-1]["title"] == w_title:
+                blocks[-1]["end"] = time_str
+                blocks[-1]["duration_seconds"] += duration_seconds
+            else:
+                blocks.append(
+                    {
+                        "start": time_str,
+                        "end": time_str,
+                        "process": p_name,
+                        "title": w_title,
+                        "duration_seconds": duration_seconds,
+                    }
+                )
+
+            self._dirty = True
+
+            if force_flush or (now.timestamp() - self._last_flush_time >= 5):
+                self.flush()
+
+    def retroactive_reassign_last_window_to_afk(self, seconds: int) -> int:
+        """Retroactively deduct seconds from the last active window and assign them to AFK.
+
+        Eliminates the 'ghost work' bug where the initial idle threshold (e.g. 3m)
+        is erroneously credited to the open application before AFK is confirmed.
+        """
+        with self._lock:
+            if seconds <= 0:
+                return 0
+
+            blocks = self.current_data.get("timeline_blocks", [])
+            if not blocks:
+                return 0
+
+            # Find the last non-AFK block to deduct from
+            last_work_block = None
+            for b in reversed(blocks):
+                if b.get("process") != "AFK":
+                    last_work_block = b
+                    break
+
+            if not last_work_block:
+                return 0
+
+            proc = last_work_block.get("process", "Unknown")
+            title = last_work_block.get("title", "")
+            available_dur = last_work_block.get("duration_seconds", 0)
+            to_reassign = min(seconds, available_dur)
+
+            if to_reassign <= 0:
+                return 0
+
+            # 1. Deduct from application tally
+            activities = self.current_data.setdefault("activities", {})
+            if proc in activities and title in activities[proc]:
+                activities[proc][title] = max(0, activities[proc][title] - to_reassign)
+                if activities[proc][title] == 0:
+                    del activities[proc][title]
+                if not activities[proc]:
+                    del activities[proc]
+
+            # 2. Adjust work block duration
+            last_work_block["duration_seconds"] -= to_reassign
+            if last_work_block["duration_seconds"] <= 0:
+                blocks.remove(last_work_block)
+
+            # 3. Add to AFK tally
+            self.current_data["afk_seconds"] += to_reassign
+            afk_dict = activities.setdefault("AFK", {})
+            afk_title = "Away From Keyboard / Idle"
+            afk_dict[afk_title] = afk_dict.get(afk_title, 0) + to_reassign
+
+            # 4. Append or extend AFK timeline block
+            time_str = datetime.now().strftime("%H:%M")
+            if blocks and blocks[-1]["process"] == "AFK":
+                blocks[-1]["duration_seconds"] += to_reassign
+                blocks[-1]["end"] = time_str
+            else:
+                blocks.append(
+                    {
+                        "start": time_str,
+                        "end": time_str,
+                        "process": "AFK",
+                        "title": afk_title,
+                        "duration_seconds": to_reassign,
+                    }
+                )
+
+            self._dirty = True
             self.flush()
-            # Return or caller will handle rollover
-            return
-
-        self.current_data["last_updated"] = now.isoformat()
-        self.current_data["total_tracked_seconds"] += duration_seconds
-
-        if is_afk:
-            self.current_data["afk_seconds"] += duration_seconds
-            p_name = "AFK"
-            w_title = "Away From Keyboard / Idle"
-        else:
-            p_name = process_name or "Unknown"
-            w_title = window_title or "Untitled Window"
-
-        # Update per-app tally
-        activities = self.current_data.setdefault("activities", {})
-        app_dict = activities.setdefault(p_name, {})
-        app_dict[w_title] = app_dict.get(w_title, 0) + duration_seconds
-
-        # Update timeline blocks
-        blocks = self.current_data.setdefault("timeline_blocks", [])
-        time_str = now.strftime("%H:%M")
-
-        if blocks and blocks[-1]["process"] == p_name and blocks[-1]["title"] == w_title:
-            # Extend existing block
-            blocks[-1]["end"] = time_str
-            blocks[-1]["duration_seconds"] += duration_seconds
-        else:
-            # Start new block
-            blocks.append(
-                {
-                    "start": time_str,
-                    "end": time_str,
-                    "process": p_name,
-                    "title": w_title,
-                    "duration_seconds": duration_seconds,
-                }
-            )
-
-        self._dirty = True
-
-        if force_flush or (now.timestamp() - self._last_flush_time >= 5):
-            self.flush()
+            return to_reassign
 
     def flush(self) -> None:
         """Atomically persist current data to temp_today.json using temp file + os.replace."""
-        if not self._dirty and self.temp_file.exists():
-            return
+        with self._lock:
+            if not self._dirty and self.temp_file.exists():
+                return
 
-        temp_swap = self.temp_file.with_name(f"{self.temp_file.name}.tmp")
-        try:
-            with open(temp_swap, "w", encoding="utf-8") as f:
-                json.dump(self.current_data, f, indent=2, ensure_ascii=False)
-                f.flush()
-                os.fsync(f.fileno())
+            temp_swap = self.temp_file.with_name(f"{self.temp_file.name}.tmp")
+            try:
+                snapshot = copy.deepcopy(self.current_data)
+                with open(temp_swap, "w", encoding="utf-8") as f:
+                    json.dump(snapshot, f, indent=2, ensure_ascii=False)
+                    f.flush()
+                    os.fsync(f.fileno())
 
-            # Atomic swap on Windows
-            os.replace(temp_swap, self.temp_file)
-            self._dirty = False
-            self._last_flush_time = datetime.now().timestamp()
-        except Exception as e:
-            print(f"[Storage] Error during atomic flush to {self.temp_file}: {e}")
-            if temp_swap.exists():
-                try:
-                    temp_swap.unlink()
-                except Exception:
-                    pass
+                # Atomic swap on Windows
+                os.replace(temp_swap, self.temp_file)
+                self._dirty = False
+                self._last_flush_time = datetime.now().timestamp()
+            except Exception as e:
+                print(f"[Storage] Error during atomic flush to {self.temp_file}: {e}")
+                if temp_swap.exists():
+                    try:
+                        temp_swap.unlink()
+                    except Exception:
+                        pass
 
     def archive_day(self, data: Optional[Dict[str, Any]] = None) -> Path:
-        """Archive audited data to archive folder and reset current state."""
-        target_data = data or self.current_data
-        day_date = target_data.get("date", self._get_today_str())
-        archive_path = self.archive_folder / f"activity_{day_date}.json"
+        """Archive audited data.
 
-        # Mark audited and save archive
-        target_data["audited"] = True
-        try:
-            with open(archive_path, "w", encoding="utf-8") as f:
-                json.dump(target_data, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            print(f"[Storage] Error writing archive file {archive_path}: {e}")
+        If archiving an ongoing day (today), records the archive checkpoint and sets
+        audited=True, but DOES NOT wipe today's metrics so evening activity continues.
+        If archiving a concluded day (past date or midnight rollover), archives and resets.
+        """
+        with self._lock:
+            target_data = data or copy.deepcopy(self.current_data)
+            day_date = target_data.get("date", self._get_today_str())
+            today_str = self._get_today_str()
+            archive_path = self.archive_folder / f"activity_{day_date}.json"
 
-        # If we archived the active temp file, reset it for today
-        if data is None or data.get("date") == self.current_data.get("date"):
-            self.current_data = self._default_schema()
-            self._dirty = True
-            self.flush()
-        else:
-            # If we audited a previous day file that was sitting on disk
-            if self.temp_file.exists():
-                try:
-                    # Clear out the old file and re-init for today
-                    self.current_data = self._default_schema()
-                    self._dirty = True
-                    self.flush()
-                except Exception as e:
-                    print(f"[Storage] Error resetting temp file after previous day archive: {e}")
+            target_data["audited"] = True
+            try:
+                with open(archive_path, "w", encoding="utf-8") as f:
+                    json.dump(target_data, f, indent=2, ensure_ascii=False)
+            except Exception as e:
+                print(f"[Storage] Error writing archive file {archive_path}: {e}")
 
-        return archive_path
+            if day_date != today_str:
+                # Concluded day (e.g. yesterday): reset local tracking state for today
+                self.current_data = self._default_schema()
+                self._dirty = True
+                self.flush()
+            else:
+                # In-progress day checkpoint (e.g. 21:00 auto-audit):
+                # Mark audited=True so we know an audit occurred, but PRESERVE tracking!
+                self.current_data["audited"] = True
+                self._dirty = True
+                self.flush()
+
+            return archive_path
 
     def get_current_data(self) -> Dict[str, Any]:
-        """Return a copy of the current tracked metrics."""
-        return dict(self.current_data)
+        """Return a thread-safe deep copy of the current tracked metrics."""
+        with self._lock:
+            return copy.deepcopy(self.current_data)
+

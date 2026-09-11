@@ -17,6 +17,7 @@ from pathlib import Path
 import signal
 import sys
 import time
+from typing import Optional
 
 # Ensure Windows console / pythonw handles standard streams gracefully
 if sys.stdout is None:
@@ -160,16 +161,77 @@ def test_delivery(config: AppConfig, dispatcher: DeliveryDispatcher):
     print(f"[Delivery Test] Finished: {statuses}")
 
 
-def setup_fast_shutdown_handler(sensory: SensoryEngine, storage: ActivityStorage):
+def acquire_pid_lock(pid_file: Path, check_process_table: bool = True) -> bool:
+    """Ensure a single running daemon instance using PID file and process table scan."""
+    import psutil
+    current_pid = os.getpid()
+
+    # 1. Check existing PID file
+    if pid_file.exists():
+        try:
+            with open(pid_file, "r", encoding="utf-8") as f:
+                old_pid = int(f.read().strip())
+            if psutil.pid_exists(old_pid) and old_pid != current_pid:
+                try:
+                    proc = psutil.Process(old_pid)
+                    cmdline = " ".join(proc.cmdline())
+                    if "main.py" in cmdline:
+                        return False
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+        except Exception:
+            pass
+
+    # 2. Fallback check: inspect active processes for other main.py daemons
+    if check_process_table:
+        try:
+            for p in psutil.process_iter(["pid", "cmdline"]):
+                if p.info["pid"] != current_pid and p.info["cmdline"]:
+                    cmdline_str = " ".join(p.info["cmdline"])
+                    # Match daemon or tray instances of this project
+                    if "main.py" in cmdline_str and not any(flag in cmdline_str for flag in ("--status", "--test-delivery", "--audit-now")):
+                        return False
+        except Exception:
+            pass
+
+    try:
+        pid_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(pid_file, "w", encoding="utf-8") as f:
+            f.write(str(current_pid))
+    except Exception:
+        pass
+    return True
+
+
+def release_pid_lock(pid_file: Path):
+    """Remove PID file on clean exit."""
+    if pid_file.exists():
+        try:
+            with open(pid_file, "r", encoding="utf-8") as f:
+                old_pid = int(f.read().strip())
+            if old_pid == os.getpid():
+                pid_file.unlink()
+        except Exception:
+            pass
+
+
+def setup_fast_shutdown_handler(sensory: SensoryEngine, storage: ActivityStorage, pid_file: Optional[Path] = None):
     """Fast-flush handler on Windows: flush locally in <10ms, do NOT block on network."""
     import atexit
     atexit.register(storage.flush)
+    if pid_file:
+        atexit.register(release_pid_lock, pid_file)
 
     def _flush_and_exit(signum=None, frame=None):
         try:
             storage.flush()
         except Exception:
             pass
+        if pid_file:
+            try:
+                release_pid_lock(pid_file)
+            except Exception:
+                pass
         sys.exit(0)
 
     # Standard signal handlers
@@ -188,6 +250,11 @@ def setup_fast_shutdown_handler(sensory: SensoryEngine, storage: ActivityStorage
                     storage.flush()
                 except Exception:
                     pass
+                if pid_file:
+                    try:
+                        release_pid_lock(pid_file)
+                    except Exception:
+                        pass
                 return False
 
             win32api.SetConsoleCtrlHandler(win_handler, True)
@@ -210,7 +277,7 @@ def main():
     auditor = DailyAuditor(config, storage)
     dispatcher = DeliveryDispatcher(config.delivery)
 
-    # Quick actions
+    # Quick actions (do not require daemon PID lock)
     if args.status:
         print_status(storage)
         return
@@ -228,6 +295,12 @@ def main():
             print("[Audit Now] Insufficient activity logged today to audit.")
         return
 
+    # Check for single-instance daemon lock
+    pid_file = config.storage.temp_file_path.parent / "tracker.pid"
+    if not acquire_pid_lock(pid_file):
+        print(f"[Notice] An instance of The Silent AI Daily Auditor is already running. Exiting.")
+        return
+
     # Check Next-Boot Recovery for interrupted sessions from previous day
     handle_previous_day_recovery(config, storage, auditor, dispatcher)
 
@@ -242,7 +315,7 @@ def main():
             print(f"[Day Boundary] Error during day change audit: {err}")
 
     sensory = SensoryEngine(config, storage, on_day_change=on_day_change)
-    setup_fast_shutdown_handler(sensory, storage)
+    setup_fast_shutdown_handler(sensory, storage, pid_file=pid_file)
 
     print("=" * 60)
     print("🚀 The Silent AI Daily Auditor started")

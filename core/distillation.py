@@ -71,7 +71,13 @@ def distill_activity_data(
         end_t = block.get("end", "")
 
         if dur < min_dur and proc != "AFK":
-            continue
+            # Check if this can extend the current session if it's the same process
+            if current_session and current_session["process"] == proc:
+                current_session["end"] = end_t
+                current_session["duration"] += dur
+                continue
+            elif dur < 10:  # Skip momentary sub-10s noise
+                continue
 
         if (
             current_session
@@ -137,7 +143,8 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
             lines.append(f"  - {item['formatted']}: \"{item['title']}\"")
 
     lines.append("\n=== CHRONOLOGICAL SESSION FLOW (Daily Routine Timeline with Exact Times) ===")
-    for sess in distilled["timeline"][:100]:  # Include up to 100 sessions for comprehensive routine coverage
+    # Include full chronological day sessions (up to 300 to preserve full morning-to-night coverage)
+    for sess in distilled["timeline"][:300]:
         dur_fmt = format_duration(sess["duration"])
         proc = sess["process"]
         title = sess["title"]

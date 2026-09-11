@@ -35,7 +35,7 @@
     "telegram_bot_token": "",
     "telegram_chat_id": "",
     "enable_desktop_toast": true,
-    "email_to": "khuzaima.ahmed.33820@gmail.com",
+    "email_to": "",
     "email_from": "Daily Chronicle <onboarding@resend.dev>"
   },
   "schedule": {
@@ -52,7 +52,7 @@
   },
   "guardian": {
     "enabled": true,
-    "user_name": "Khuzaima",
+    "user_name": "User",
     "focus_hours_start": "09:00",
     "focus_hours_end": "18:00",
     "nudge_threshold_minutes": 45,
@@ -67,6 +67,22 @@
       "tiktok",
       "reddit",
       "twitch"
+    ],
+    "educational_keywords": [
+      "tutorial",
+      "course",
+      "how to",
+      "guide",
+      "lecture",
+      "documentation",
+      "learn",
+      "crash course",
+      "conference",
+      "talk",
+      "full course",
+      "explained",
+      "deep dive",
+      "walkthrough"
     ]
   }
 }

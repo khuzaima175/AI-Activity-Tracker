@@ -13,11 +13,14 @@ mainScript = scriptDir & "\main.py"
 ' Set working directory to project root
 WshShell.CurrentDirectory = scriptDir
 
-' Locate pythonw executable
+' Locate pythonw executable: check .venv first, then LocalAppData, then system PATH
 Dim pythonwPath
-pythonwPath = WshShell.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\Programs\Python\Python313\pythonw.exe"
+pythonwPath = scriptDir & "\.venv\Scripts\pythonw.exe"
 If Not FSO.FileExists(pythonwPath) Then
-    pythonwPath = "pythonw.exe"
+    pythonwPath = WshShell.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\Programs\Python\Python313\pythonw.exe"
+    If Not FSO.FileExists(pythonwPath) Then
+        pythonwPath = "pythonw.exe"
+    End If
 End If
 
 ' Launch completely hidden (window style 0, do not wait)

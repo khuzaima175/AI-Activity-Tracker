@@ -59,6 +59,13 @@ class TestFocusGuardian(unittest.TestCase):
         self.assertIsNone(
             self.guardian.identify_distraction_platform("WindowsTerminal.exe", "pwsh.exe"),
         )
+        # Educational tutorials on YouTube or Reddit should NOT be identified as distraction
+        self.assertIsNone(
+            self.guardian.identify_distraction_platform("chrome.exe", "FastAPI Full Course Tutorial - YouTube"),
+        )
+        self.assertIsNone(
+            self.guardian.identify_distraction_platform("chrome.exe", "How to fix Python async bug - Reddit"),
+        )
 
     @patch.object(FocusGuardian, "send_toast_nudge", return_value=True)
     def test_nudge_threshold_and_cooldown(self, mock_toast):

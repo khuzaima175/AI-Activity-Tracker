@@ -7,6 +7,8 @@
 # Local tracking data & personal logs (Private activity)
 data/temp_today.json
 data/temp_today.json.tmp
+data/*.pid
+*.pid
 data/archive/*
 !data/archive/.gitkeep
 daily_logs/*

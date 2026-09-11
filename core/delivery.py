@@ -329,12 +329,12 @@ class DeliveryDispatcher:
         # Resend requires unverified domains to send via onboarding@resend.dev,
         # but allows full custom display name & reply-to personalization!
         raw_from = self.config.email_from
-        reply_to = getattr(self.config, "email_reply_to", "khuzaimaa897@gmail.com")
+        user_display = os.getenv("REPORT_USER_NAME", "Silent Daily Auditor")
+        reply_to = getattr(self.config, "email_reply_to", "") or (raw_from if "@" in raw_from and "@resend.dev" not in raw_from else None)
         if "@resend.dev" in raw_from:
             from_header = raw_from
         else:
-            from_header = f"Khuzaima ({raw_from}) <onboarding@resend.dev>"
-            reply_to = raw_from
+            from_header = f"{user_display} <onboarding@resend.dev>"
 
         # 1. Try official resend package
         try:

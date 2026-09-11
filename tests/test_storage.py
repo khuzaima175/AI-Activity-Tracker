@@ -60,14 +60,44 @@ class TestActivityStorage(unittest.TestCase):
         self.assertIsNotNone(recovery)
         self.assertEqual(recovery["date"], "2026-09-10")
 
-    def test_archive_day(self):
+    def test_archive_in_progress_day_preserves_metrics(self):
+        # Archiving today (e.g. 21:00 scheduled report) should mark audited=True but preserve metrics for evening tracking
         self.storage.record_activity("Code.exe", "test.py", 600, force_flush=True)
         archive_path = self.storage.archive_day()
         self.assertTrue(archive_path.exists())
-        # Temp file should be reset for today
+        current = self.storage.get_current_data()
+        self.assertTrue(current["audited"])
+        self.assertEqual(current["total_tracked_seconds"], 600)
+
+    def test_archive_past_day_resets_metrics(self):
+        # Archiving yesterday's data should reset current_data to a clean day schema for today
+        past_data = {
+            "date": "2026-09-10",
+            "total_tracked_seconds": 3600,
+            "afk_seconds": 600,
+            "activities": {"Code.exe": {"old.py": 3000}},
+            "timeline_blocks": [],
+            "audited": False,
+        }
+        archive_path = self.storage.archive_day(past_data)
+        self.assertTrue(archive_path.exists())
         fresh_data = self.storage.get_current_data()
         self.assertEqual(fresh_data["total_tracked_seconds"], 0)
+
+    def test_retroactive_afk_reassignment(self):
+        # Record 300s of Code.exe
+        self.storage.record_activity("Code.exe", "editor.py", 300, is_afk=False, force_flush=True)
+        # Reassign 180s (idle detection threshold) to AFK
+        reassigned = self.storage.retroactive_reassign_last_window_to_afk(180)
+        self.assertEqual(reassigned, 180)
+
+        data = self.storage.get_current_data()
+        self.assertEqual(data["total_tracked_seconds"], 300)
+        self.assertEqual(data["afk_seconds"], 180)
+        self.assertEqual(data["activities"]["Code.exe"]["editor.py"], 120)
+        self.assertEqual(data["activities"]["AFK"]["Away From Keyboard / Idle"], 180)
 
 
 if __name__ == "__main__":
     unittest.main()
+

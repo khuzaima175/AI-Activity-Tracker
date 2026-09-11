@@ -54,8 +54,18 @@ class FocusGuardian:
         self.last_nudge_timestamp: float = 0.0
         self.current_platform: str = "Entertainment"
 
+    def is_educational_content(self, title: str) -> bool:
+        """Check if window title matches educational or learning keywords."""
+        title_lower = title.lower()
+        edu_keywords = getattr(self.config, "educational_keywords", [])
+        return any(kw.lower() in title_lower for kw in edu_keywords)
+
     def identify_distraction_platform(self, proc_name: str, title: str) -> Optional[str]:
         """Check if current active window matches any distraction keyword and return friendly name."""
+        # Suppress false positives if watching educational tutorials or study content
+        if self.is_educational_content(title):
+            return None
+
         target_str = f"{proc_name} {title}".lower()
 
         for kw in self.config.distraction_keywords:

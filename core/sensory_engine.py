@@ -59,6 +59,7 @@ class SensoryEngine:
         self.current_window_process = ""
         self.current_window_title = ""
         self.current_window_duration = 0
+        self._was_afk = False
 
     def get_active_window_info(self) -> Tuple[str, str]:
         """Fetch foreground window process name and sanitized window title."""
@@ -109,8 +110,15 @@ class SensoryEngine:
         # If wall clock jumped significantly more than the tick interval, the machine was asleep
         sleep_gap_threshold = max(self.config.tracker.tick_interval_seconds * 3, 60)
         if elapsed_sec > sleep_gap_threshold:
-            print(f"[SensoryEngine] System sleep/gap detected: {elapsed_sec}s. Attributing to AFK.")
-            self.storage.record_activity("AFK", "System Sleep / Hibernation", elapsed_sec, is_afk=True, force_flush=True)
+            self._was_afk = True
+            sleep_label = "System Sleep / Hibernation"
+            if elapsed_sec >= 7200:
+                sleep_label = "System Sleep / Inactive Gap"
+                print(f"[SensoryEngine] Long system sleep/gap detected: {elapsed_sec // 3600}h. Attributing to Inactive.")
+            else:
+                print(f"[SensoryEngine] System sleep/gap detected: {elapsed_sec}s. Attributing to AFK.")
+
+            self.storage.record_activity("AFK", sleep_label, elapsed_sec, is_afk=True, force_flush=True)
             self.guardian.check_and_nudge("AFK", "System Sleep", elapsed_sec, is_afk=True)
             return
 
@@ -132,11 +140,21 @@ class SensoryEngine:
         is_afk = idle_seconds >= effective_idle_threshold
 
         if is_afk:
+            if not self._was_afk:
+                # Transitioned from active to AFK: retroactively reassign the initial idle interval
+                reassigned = self.storage.retroactive_reassign_last_window_to_afk(int(idle_seconds))
+                if reassigned > 0:
+                    print(f"[SensoryEngine] Retroactively reassigned {reassigned}s from active window to AFK.")
+                self._was_afk = True
+
             self.storage.record_activity("AFK", "Away From Keyboard / Idle", elapsed_sec, is_afk=True)
             self.current_window_process = "AFK"
             self.current_window_title = "Away From Keyboard"
             self.guardian.check_and_nudge("AFK", "Away From Keyboard", elapsed_sec, is_afk=True)
             return
+
+        # Active focus resumed
+        self._was_afk = False
 
         # 3. Active Foreground Window Sampling
         # If app is in ignored list, do not log specific details

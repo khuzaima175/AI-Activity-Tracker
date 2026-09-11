@@ -62,9 +62,9 @@ class DeliveryConfig:
     telegram_chat_id: str = ""
     enable_desktop_toast: bool = True
     resend_api_key: str = ""
-    email_to: str = "khuzaima.ahmed.33820@gmail.com"
-    email_from: str = "khuzaimaa897@gmail.com"
-    email_reply_to: str = "khuzaimaa897@gmail.com"
+    email_to: str = ""
+    email_from: str = "Daily Chronicle <onboarding@resend.dev>"
+    email_reply_to: str = ""
 
 
 @dataclass
@@ -84,7 +84,7 @@ class AIConfig:
 @dataclass
 class FocusGuardianConfig:
     enabled: bool = True
-    user_name: str = "Khuzaima"
+    user_name: str = "User"
     focus_hours_start: str = "09:00"
     focus_hours_end: str = "18:00"
     nudge_threshold_minutes: int = 45
@@ -100,6 +100,24 @@ class FocusGuardianConfig:
             "tiktok",
             "reddit",
             "twitch",
+        ]
+    )
+    educational_keywords: List[str] = field(
+        default_factory=lambda: [
+            "tutorial",
+            "course",
+            "how to",
+            "guide",
+            "lecture",
+            "documentation",
+            "learn",
+            "crash course",
+            "conference",
+            "talk",
+            "full course",
+            "explained",
+            "deep dive",
+            "walkthrough",
         ]
     )
 
@@ -160,8 +178,9 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", delivery_raw.get("telegram_chat_id", "")).strip(),
         enable_desktop_toast=bool(delivery_raw.get("enable_desktop_toast", True)),
         resend_api_key=os.getenv("RESEND_API_KEY", delivery_raw.get("resend_api_key", "")).strip(),
-        email_to=os.getenv("REPORT_EMAIL_TO", delivery_raw.get("email_to", "khuzaima.ahmed.33820@gmail.com")).strip(),
-        email_from=delivery_raw.get("email_from", "Daily Chronicle <onboarding@resend.dev>").strip(),
+        email_to=os.getenv("REPORT_EMAIL_TO", delivery_raw.get("email_to", "")).strip(),
+        email_from=os.getenv("REPORT_EMAIL_FROM", delivery_raw.get("email_from", "Daily Chronicle <onboarding@resend.dev>")).strip(),
+        email_reply_to=os.getenv("REPORT_EMAIL_REPLY_TO", delivery_raw.get("email_reply_to", "")).strip(),
     )
 
     schedule_raw = raw_data.get("schedule", {})
@@ -182,7 +201,7 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
     guardian_raw = raw_data.get("guardian", {})
     guardian = FocusGuardianConfig(
         enabled=bool(guardian_raw.get("enabled", True)),
-        user_name=str(guardian_raw.get("user_name", "Khuzaima")),
+        user_name=os.getenv("REPORT_USER_NAME") or str(guardian_raw.get("user_name", "User")),
         focus_hours_start=str(guardian_raw.get("focus_hours_start", "09:00")),
         focus_hours_end=str(guardian_raw.get("focus_hours_end", "18:00")),
         nudge_threshold_minutes=int(guardian_raw.get("nudge_threshold_minutes", 45)),
@@ -190,6 +209,25 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         distraction_keywords=guardian_raw.get(
             "distraction_keywords",
             ["youtube", "netflix", "instagram", "facebook", "twitter", "x.com", "tiktok", "reddit", "twitch"],
+        ),
+        educational_keywords=guardian_raw.get(
+            "educational_keywords",
+            [
+                "tutorial",
+                "course",
+                "how to",
+                "guide",
+                "lecture",
+                "documentation",
+                "learn",
+                "crash course",
+                "conference",
+                "talk",
+                "full course",
+                "explained",
+                "deep dive",
+                "walkthrough",
+            ],
         ),
     )
 
