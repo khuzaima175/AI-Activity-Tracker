@@ -1,0 +1,165 @@
+"""Configuration manager for The Silent AI Daily Auditor."""
+
+from dataclasses import dataclass, field
+import json
+import os
+from pathlib import Path
+from typing import List, Optional
+from dotenv import load_dotenv
+
+# Project Root Directory
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# Load environment variables (.env)
+load_dotenv(PROJECT_ROOT / ".env")
+
+
+@dataclass
+class TrackerConfig:
+    tick_interval_seconds: int = 5
+    idle_threshold_seconds: int = 180
+    min_duration_seconds: int = 30
+
+
+@dataclass
+class PrivacyConfig:
+    ignored_apps: List[str] = field(
+        default_factory=lambda: [
+            "1Password.exe",
+            "Bitwarden.exe",
+            "LockApp.exe",
+            "explorer.exe",
+            "SearchHost.exe",
+            "ShellExperienceHost.exe",
+            "Taskmgr.exe",
+        ]
+    )
+    mask_titles: List[str] = field(
+        default_factory=lambda: [
+            "Bank",
+            "PayPal",
+            "Incognito",
+            "Private Browsing",
+            "1Password",
+            "Bitwarden",
+            "KeePass",
+        ]
+    )
+
+
+@dataclass
+class StorageConfig:
+    temp_file_path: Path = PROJECT_ROOT / "data" / "temp_today.json"
+    reports_folder: Path = PROJECT_ROOT / "daily_logs"
+    archive_folder: Path = PROJECT_ROOT / "data" / "archive"
+
+
+@dataclass
+class DeliveryConfig:
+    output_mode: str = "all"  # "file", "discord", "telegram", "email", "all"
+    discord_webhook_url: str = ""
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    enable_desktop_toast: bool = True
+    resend_api_key: str = ""
+    email_to: str = "khuzaima.ahmed.33820@gmail.com"
+    email_from: str = "khuzaimaa897@gmail.com"
+    email_reply_to: str = "khuzaimaa897@gmail.com"
+
+
+@dataclass
+class ScheduleConfig:
+    auto_report_time: str = "21:00"  # HH:MM 24-hour format
+    auto_audit_yesterday_on_startup: bool = True
+
+
+@dataclass
+class AIConfig:
+    model: str = "gemini-3.5-flash-lite"
+    fallback_model: str = "gemini-3.8-flash"
+    additional_fallbacks: List[str] = field(default_factory=lambda: ["gemini-3.7-flash", "gemini-3.6-flash"])
+    api_key: Optional[str] = None
+
+
+@dataclass
+class AppConfig:
+    tracker: TrackerConfig = field(default_factory=TrackerConfig)
+    privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
+    storage: StorageConfig = field(default_factory=StorageConfig)
+    delivery: DeliveryConfig = field(default_factory=DeliveryConfig)
+    schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
+    ai: AIConfig = field(default_factory=AIConfig)
+
+
+def load_config(config_path: Optional[Path] = None) -> AppConfig:
+    """Load configuration from config.json, falling back to defaults and .env."""
+    if config_path is None:
+        config_path = PROJECT_ROOT / "config.json"
+
+    raw_data = {}
+    if config_path.exists():
+        try:
+            with open(config_path, "r", encoding="utf-8") as f:
+                raw_data = json.load(f)
+        except Exception as e:
+            print(f"[Warning] Failed to parse {config_path}: {e}. Using defaults.")
+
+    tracker_raw = raw_data.get("tracker", {})
+    tracker = TrackerConfig(
+        tick_interval_seconds=int(tracker_raw.get("tick_interval_seconds", 5)),
+        idle_threshold_seconds=int(tracker_raw.get("idle_threshold_seconds", 180)),
+        min_duration_seconds=int(tracker_raw.get("min_duration_seconds", 30)),
+    )
+
+    privacy_raw = raw_data.get("privacy", {})
+    privacy = PrivacyConfig(
+        ignored_apps=[app.lower() for app in privacy_raw.get("ignored_apps", PrivacyConfig().ignored_apps)],
+        mask_titles=privacy_raw.get("mask_titles", PrivacyConfig().mask_titles),
+    )
+
+    storage_raw = raw_data.get("storage", {})
+    temp_path = storage_raw.get("temp_file_path", "./data/temp_today.json")
+    reports_folder = storage_raw.get("reports_folder", "./daily_logs")
+    archive_folder = storage_raw.get("archive_folder", "./data/archive")
+
+    storage = StorageConfig(
+        temp_file_path=(PROJECT_ROOT / temp_path).resolve() if not Path(temp_path).is_absolute() else Path(temp_path),
+        reports_folder=(PROJECT_ROOT / reports_folder).resolve() if not Path(reports_folder).is_absolute() else Path(reports_folder),
+        archive_folder=(PROJECT_ROOT / archive_folder).resolve() if not Path(archive_folder).is_absolute() else Path(archive_folder),
+    )
+
+    delivery_raw = raw_data.get("delivery", {})
+    delivery = DeliveryConfig(
+        output_mode=str(delivery_raw.get("output_mode", "all")).lower(),
+        discord_webhook_url=os.getenv("DISCORD_WEBHOOK_URL", delivery_raw.get("discord_webhook_url", "")).strip(),
+        telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", delivery_raw.get("telegram_bot_token", "")).strip(),
+        telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", delivery_raw.get("telegram_chat_id", "")).strip(),
+        enable_desktop_toast=bool(delivery_raw.get("enable_desktop_toast", True)),
+        resend_api_key=os.getenv("RESEND_API_KEY", delivery_raw.get("resend_api_key", "")).strip(),
+        email_to=os.getenv("REPORT_EMAIL_TO", delivery_raw.get("email_to", "khuzaima.ahmed.33820@gmail.com")).strip(),
+        email_from=delivery_raw.get("email_from", "Daily Chronicle <onboarding@resend.dev>").strip(),
+    )
+
+    schedule_raw = raw_data.get("schedule", {})
+    schedule = ScheduleConfig(
+        auto_report_time=str(schedule_raw.get("auto_report_time", "21:00")),
+        auto_audit_yesterday_on_startup=bool(schedule_raw.get("auto_audit_yesterday_on_startup", True)),
+    )
+
+    ai_raw = raw_data.get("ai", {})
+    api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    ai = AIConfig(
+        model=os.getenv("VIBEBRAIN_MODEL", ai_raw.get("model", "gemini-3.5-flash-lite")),
+        fallback_model=os.getenv("VIBEBRAIN_FALLBACK_MODEL", ai_raw.get("fallback_model", "gemini-3.8-flash")),
+        additional_fallbacks=ai_raw.get("additional_fallbacks", ["gemini-3.7-flash", "gemini-3.6-flash"]),
+        api_key=api_key,
+    )
+
+    return AppConfig(
+        tracker=tracker,
+        privacy=privacy,
+        storage=storage,
+        delivery=delivery,
+        schedule=schedule,
+        ai=ai,
+    )

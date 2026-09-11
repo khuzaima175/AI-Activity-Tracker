@@ -1,0 +1,136 @@
+"""Tier 3: Gemini Cognitive Synthesis (The Daily Coach).
+
+Executes a single high-context prompt to Google Gemini, evaluating the day's
+activities semantically, computing the Focus Score, categorizing work vs. distraction,
+and generating the Executive Daily Audit Markdown report.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+import os
+from pathlib import Path
+import re
+from typing import Any, Dict, Optional
+
+from google import genai
+from core.config import AppConfig
+from core.distillation import distill_activity_data, build_audit_prompt
+from core.storage import ActivityStorage
+
+
+@dataclass
+class AuditResult:
+    date: str
+    focus_score: str
+    report_markdown: str
+    report_path: Path
+    summary_text: str
+    distilled_data: Dict[str, Any]
+
+
+class DailyAuditor:
+    """Invokes Gemini LLM to audit tracked day metadata and output reports."""
+
+    def __init__(self, config: AppConfig, storage: ActivityStorage):
+        self.config = config
+        self.storage = storage
+        self._client: Optional[genai.Client] = None
+
+    def _get_client(self) -> genai.Client:
+        if self._client is None:
+            api_key = self.config.ai.api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+            if not api_key:
+                raise ValueError("No Gemini API key found. Please set GEMINI_API_KEY in .env or config.json.")
+            self._client = genai.Client(api_key=api_key)
+        return self._client
+
+    def _call_gemini_with_fallback(self, prompt: str) -> str:
+        client = self._get_client()
+        models_to_try = [
+            self.config.ai.model,
+            self.config.ai.fallback_model,
+        ] + list(getattr(self.config.ai, "additional_fallbacks", ["gemini-3.7-flash", "gemini-3.6-flash"]))
+        # Deduplicate while preserving order
+        unique_models = []
+        for m in models_to_try:
+            if m and m not in unique_models:
+                unique_models.append(m)
+
+        last_error = None
+        for model_name in unique_models:
+            try:
+                print(f"[DailyAuditor] Requesting audit from {model_name}...")
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                )
+                if response and response.text:
+                    return response.text.strip()
+            except Exception as e:
+                print(f"[DailyAuditor] Model {model_name} failed: {e}. Attempting fallback...")
+                last_error = e
+
+        raise RuntimeError(f"All Gemini models failed. Last error: {last_error}")
+
+    def audit_day_data(self, data: Dict[str, Any]) -> AuditResult:
+        """Run audit on a specific day's data structure."""
+        target_date = data.get("date", datetime.now().strftime("%Y-%m-%d"))
+
+        # Step 1: Distill raw data
+        distilled = distill_activity_data(data, self.config.tracker)
+
+        # Step 2: Build single-shot prompt
+        prompt = build_audit_prompt(distilled)
+
+        # Step 3: Call Gemini
+        report_markdown = self._call_gemini_with_fallback(prompt)
+
+        # Step 4: Extract Focus Score from generated report
+        focus_score = "N/A"
+        score_match = re.search(r"Focus(?:\s*&\s*Energy)?\s*Score:\s*([0-9]+(?:\.[0-9]+)?)\s*/\s*10", report_markdown, re.IGNORECASE)
+        if not score_match:
+            score_match = re.search(r"Score:\s*([0-9]+(?:\.[0-9]+)?)\s*/\s*10", report_markdown, re.IGNORECASE)
+        if score_match:
+            focus_score = score_match.group(1)
+
+        # Step 5: Save report markdown to daily_logs/report_YYYY-MM-DD.md
+        report_filename = f"report_{target_date}.md"
+        report_path = self.config.storage.reports_folder / report_filename
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+
+        with open(report_path, "w", encoding="utf-8") as f:
+            f.write(report_markdown)
+
+        # Step 6: Create summary text for toasts / notifications
+        screen_fmt = distilled["formatted_screen_time"]
+        afk_fmt = distilled["formatted_afk_time"]
+        summary_text = (
+            f"Daily Audit Complete for {target_date}!\n"
+            f"Focus Score: {focus_score}/10 | Work Time: {screen_fmt} | AFK: {afk_fmt}"
+        )
+
+        # Step 7: Archive data and reset local active state
+        self.storage.archive_day(data)
+
+        print(f"[DailyAuditor] Audit successfully completed! Report saved to {report_path}")
+
+        return AuditResult(
+            date=target_date,
+            focus_score=focus_score,
+            report_markdown=report_markdown,
+            report_path=report_path,
+            summary_text=summary_text,
+            distilled_data=distilled,
+        )
+
+    def audit_current_day(self) -> Optional[AuditResult]:
+        """Audit today's current in-progress data."""
+        self.storage.flush()
+        current_data = self.storage.get_current_data()
+        total_time = current_data.get("total_tracked_seconds", 0)
+
+        if total_time < 30:
+            print("[DailyAuditor] Less than 30s of activity tracked today. Skipping audit.")
+            return None
+
+        return self.audit_day_data(current_data)

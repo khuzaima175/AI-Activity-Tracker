@@ -1,0 +1,212 @@
+"""Tier 1: Local Sensory Engine for Windows.
+
+Captures active window metadata and tracks idle/AFK time with ~0% CPU usage.
+Includes ctypes-based GetLastInputInfo, system sleep/hibernation gap detection,
+active focus enforcement, and privacy scrubbing.
+"""
+
+import ctypes
+from datetime import datetime, date
+import threading
+import time
+from typing import Callable, Optional, Tuple
+
+import psutil
+import win32gui
+import win32process
+
+from core.config import AppConfig
+from core.storage import ActivityStorage
+
+
+class LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+
+def get_idle_time_seconds() -> float:
+    """Calculate exact seconds since the last mouse or keyboard input on Windows."""
+    lii = LASTINPUTINFO()
+    lii.cbSize = ctypes.sizeof(LASTINPUTINFO)
+    if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(lii)):
+        tick_count = ctypes.windll.kernel32.GetTickCount()
+        # Handle 32-bit integer wrap-around gracefully
+        elapsed_millis = (tick_count - lii.dwTime) & 0xFFFFFFFF
+        return elapsed_millis / 1000.0
+    return 0.0
+
+
+class SensoryEngine:
+    """Windows active window & AFK sensory tracker."""
+
+    def __init__(
+        self,
+        config: AppConfig,
+        storage: ActivityStorage,
+        on_day_change: Optional[Callable[[str], None]] = None,
+    ):
+        self.config = config
+        self.storage = storage
+        self.on_day_change = on_day_change
+
+        self._running = False
+        self._paused = False
+        self._thread: Optional[threading.Thread] = None
+        self._lock = threading.Lock()
+
+        self.last_tick_time = time.time()
+        self.current_window_process = ""
+        self.current_window_title = ""
+        self.current_window_duration = 0
+
+    def get_active_window_info(self) -> Tuple[str, str]:
+        """Fetch foreground window process name and sanitized window title."""
+        try:
+            hwnd = win32gui.GetForegroundWindow()
+            if not hwnd:
+                return "System", "Idle Desktop"
+
+            raw_title = win32gui.GetWindowText(hwnd).strip()
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if pid <= 0:
+                return "System", raw_title or "Desktop"
+
+            try:
+                proc = psutil.Process(pid)
+                proc_name = proc.name()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                proc_name = "Unknown"
+
+            # Check privacy ignored apps
+            if proc_name.lower() in self.config.privacy.ignored_apps:
+                return proc_name, "[Ignored Application]"
+
+            # Check title masking
+            masked_title = raw_title or "Untitled Window"
+            for mask_word in self.config.privacy.mask_titles:
+                if mask_word.lower() in masked_title.lower():
+                    masked_title = f"[Protected {mask_word} Content]"
+                    break
+
+            return proc_name, masked_title
+
+        except Exception as e:
+            return "System", f"Unknown ({e})"
+
+    def tick(self) -> None:
+        """Single sampling step."""
+        now = time.time()
+        elapsed = now - self.last_tick_time
+        self.last_tick_time = now
+
+        # Guard against zero or fractional deltas
+        elapsed_sec = int(round(elapsed))
+        if elapsed_sec <= 0:
+            return
+
+        # 1. System Sleep / Hibernation Gap Detection
+        # If wall clock jumped significantly more than the tick interval, the machine was asleep
+        sleep_gap_threshold = max(self.config.tracker.tick_interval_seconds * 3, 60)
+        if elapsed_sec > sleep_gap_threshold:
+            print(f"[SensoryEngine] System sleep/gap detected: {elapsed_sec}s. Attributing to AFK.")
+            self.storage.record_activity("AFK", "System Sleep / Hibernation", elapsed_sec, is_afk=True, force_flush=True)
+            return
+
+        # 2. Check Input Idle Time (AFK) with Smart Media Awareness
+        # If user is watching a video (YouTube, Netflix, VLC, etc.), relax idle threshold to 20m
+        idle_seconds = get_idle_time_seconds()
+        proc_name, title = self.get_active_window_info()
+
+        is_media = any(
+            marker in title.lower() or marker in proc_name.lower()
+            for marker in ("youtube", "netflix", "vlc", "spotify", "twitch", "prime video", "potplayer", "mpv")
+        )
+        effective_idle_threshold = (
+            max(self.config.tracker.idle_threshold_seconds, 1200)  # 20 min for videos
+            if is_media
+            else self.config.tracker.idle_threshold_seconds
+        )
+
+        is_afk = idle_seconds >= effective_idle_threshold
+
+        if is_afk:
+            self.storage.record_activity("AFK", "Away From Keyboard / Idle", elapsed_sec, is_afk=True)
+            self.current_window_process = "AFK"
+            self.current_window_title = "Away From Keyboard"
+            return
+
+        # 3. Active Foreground Window Sampling
+        # If app is in ignored list, do not log specific details
+        if title == "[Ignored Application]":
+            return
+
+        self.storage.record_activity(proc_name, title, elapsed_sec, is_afk=False)
+        self.current_window_process = proc_name
+        self.current_window_title = title
+
+    def _loop(self) -> None:
+        """Background sampling loop."""
+        self.last_tick_time = time.time()
+        last_date_checked = date.today().isoformat()
+
+        while self._running:
+            time.sleep(self.config.tracker.tick_interval_seconds)
+            try:
+                # Check for day rollover while running continuously
+                today_iso = date.today().isoformat()
+                if today_iso != last_date_checked:
+                    yesterday_iso = last_date_checked
+                    last_date_checked = today_iso
+                    self.last_tick_time = time.time()  # Reset tick anchor so sleep isn't dumped into new day
+                    print(f"[SensoryEngine] Day boundary crossed: {yesterday_iso} -> {today_iso}")
+                    if self.on_day_change:
+                        try:
+                            self.on_day_change(yesterday_iso)
+                        except Exception as ex:
+                            print(f"[SensoryEngine] Day change callback error: {ex}")
+
+                if not self._paused:
+                    self.tick()
+
+            except Exception as e:
+                print(f"[SensoryEngine] Error during tick: {e}")
+
+    def start(self, background: bool = True) -> None:
+        """Start the sensory tracker engine."""
+        with self._lock:
+            if self._running:
+                return
+            self._running = True
+            self._paused = False
+            self.last_tick_time = time.time()
+
+            if background:
+                self._thread = threading.Thread(target=self._loop, name="SensoryEngineThread", daemon=True)
+                self._thread.start()
+            else:
+                self._loop()
+
+    def pause(self) -> None:
+        """Temporarily pause tracking."""
+        with self._lock:
+            self._paused = True
+            self.storage.flush()
+
+    def resume(self) -> None:
+        """Resume tracking."""
+        with self._lock:
+            self._paused = False
+            self.last_tick_time = time.time()
+
+    def is_paused(self) -> bool:
+        return self._paused
+
+    def is_running(self) -> bool:
+        return self._running
+
+    def stop(self) -> None:
+        """Stop tracking and flush pending data to disk."""
+        with self._lock:
+            self._running = False
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=3.0)
+        self.storage.flush()

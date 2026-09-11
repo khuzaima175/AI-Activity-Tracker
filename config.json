@@ -1,0 +1,53 @@
+{
+  "tracker": {
+    "tick_interval_seconds": 5,
+    "idle_threshold_seconds": 180,
+    "min_duration_seconds": 30
+  },
+  "privacy": {
+    "ignored_apps": [
+      "1Password.exe",
+      "Bitwarden.exe",
+      "LockApp.exe",
+      "explorer.exe",
+      "SearchHost.exe",
+      "ShellExperienceHost.exe",
+      "Taskmgr.exe"
+    ],
+    "mask_titles": [
+      "Bank",
+      "PayPal",
+      "Incognito",
+      "Private Browsing",
+      "1Password",
+      "Bitwarden",
+      "KeePass"
+    ]
+  },
+  "storage": {
+    "temp_file_path": "./data/temp_today.json",
+    "reports_folder": "./daily_logs",
+    "archive_folder": "./data/archive"
+  },
+  "delivery": {
+    "output_mode": "all",
+    "discord_webhook_url": "",
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
+    "enable_desktop_toast": true,
+    "email_to": "khuzaima.ahmed.33820@gmail.com",
+    "email_from": "Daily Chronicle <onboarding@resend.dev>"
+  },
+  "schedule": {
+    "auto_report_time": "21:00",
+    "auto_audit_yesterday_on_startup": true
+  },
+  "ai": {
+    "model": "gemini-3.5-flash-lite",
+    "fallback_model": "gemini-3.8-flash",
+    "additional_fallbacks": [
+      "gemini-3.7-flash",
+      "gemini-3.6-flash"
+    ]
+  }
+}
