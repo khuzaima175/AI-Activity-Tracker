@@ -14,8 +14,15 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 - 🎮 **Dedicated Video Game Recognition & Journal**: Games (Factorio, Steam, Mortal Kombat, repacks, emulators) are automatically segregated from software engineering tasks and cataloged in a dedicated gaming journal.
 - 🕒 **Exact Timestamp Tracking**: Tracks and reports exact time intervals (`[19:35 - 19:42]`) for all activities, videos, gaming sessions, and focus blocks.
 - ⏱️ **Retroactive AFK Attribution**: Retroactively reassigns the initial 3-minute idle interval to AFK upon inactivity, completely eliminating the "ghost work" bug.
-- 🎬 **Smart Media Awareness**: Intelligently relaxes the idle threshold to 20 minutes when watching YouTube, Netflix, or media players, preventing false "Away from desk" flags while watching educational or entertainment content.
-- 🧘 **Focus Guardian & Anti-Nuisance Filter**: Proactively monitors continuous distraction time on entertainment/social media during your core focus hours (e.g. 09:00 - 18:00) with automatic whitelisting for programming tutorials and technical lectures.
+- 🔊 **Windows Audio Playback Awareness (`pycaw`)**: Inspects Windows CoreAudio sessions in real time. If a tutorial, conference call, or video is actively rendering sound, the idle threshold relaxes to 30 minutes, preventing false "Away from desk" flags even with zero mouse movement.
+- 🎭 **Custom Title Aliasing & Granular Privacy**:
+  - **Block Applications (`ignored_apps`)**: Completely drop any `.exe` from tracking (0s logged, zero data sent to Gemini).
+  - **Block Any Websites & URLs (`ignored_titles`)**: Completely drop matching browser tabs, domains, or website URLs with zero logging.
+  - **Mask Sensitive Titles (`mask_titles`)**: Redacts banking and password managers to `[Protected <Keyword> Content]`.
+  - **Custom Aliases (`custom_title_masks`)**: Map private websites, personal domains, or internal projects to custom labels (e.g. `"Doing Something Strange"`, `"Private Research"`), keeping real URLs, domains, and page titles 100% hidden from Gemini.
+- 🧘 **Focus Guardian & Anti-Nuisance Filter**: Proactively monitors continuous distraction time on entertainment/social media during your core focus hours (e.g. 09:00 - 18:00) with automatic whitelisting for programming tutorials and technical creators (ThePrimeagen, Fireship, Karpathy, 3Blue1Brown).
+- 🚀 **Morning Launchpad (Next-Day Directives)**: Automatically extracts unfinished work files and end-of-day sessions to generate 3 low-friction startup directives for the following morning.
+- 🌉 **Late-Night Session Continuity Bridge**: Stitches sprints across midnight so `python main.py --status` (and `--hours <N>`) provides seamless continuity without resetting your session progress at 00:00.
 - 🤖 **Executive AI Coach (Gemini 3.5 Flash Lite)**: Distills the entire day's flow into a rich 9-part narrative chronicle:
   1. 🌅 Narrative Day Story
   2. 📊 Focus & Energy Score (1–10)
@@ -25,7 +32,7 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
   6. 🎮 Gaming & Interactive Play Deep Dive (exact timestamps and session achievements)
   7. 💻 Software Engineering & Code Deep Dive (files edited, terminal tasks)
   8. 📚 Research & Concept Exploration
-  9. 🧭 Coach's Reflections (Wins, Attention Leaks, and Tomorrow's Actionable Idea)
+  9. 🧭 Coach's Reflections & Morning Launchpad (Wins, Attention Leaks, and 3 Next-Day Directives)
 - 📬 **Bulletproof Email Dispatch**: Renders high-compatibility XHTML tables with dynamic inline CSS, ensuring perfect readability on Gmail Desktop, Gmail Mobile, Outlook, and Apple Mail with zero invisible text.
 - 🛡️ **Next-Boot Crash Recovery**: If your PC shuts down abruptly or loses power, the tracker flushes locally in <10ms. On next boot, it automatically audits yesterday's un-audited activity, sends your report, and archives the day cleanly.
 - 🪟 **Windowless Background Daemon**: Starts invisibly on Windows boot with 0 flashing console windows via `launch_tracker.vbs`.
@@ -84,7 +91,7 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 │   ├── guardian.py             # Focus Guardian anti-distraction monitor
 │   ├── tray.py                 # Optional Windows system tray icon (pystray)
 │   └── config.py               # Strongly typed configuration loader
-├── tests/                      # Full test suite (21 unit & lifecycle tests)
+├── tests/                      # Full test suite (29 unit & lifecycle tests)
 ├── data/                       # Local activity database (excluded from git)
 │   ├── temp_today.json         # Active day's live metrics
 │   ├── tracker.pid             # Daemon single-instance lock file
@@ -134,12 +141,49 @@ REPORT_EMAIL_TO=your_email@gmail.com
 ```
 
 ### 3. Customize Preferences (`config.json`)
-You can adjust preferences in `config.json`:
-- `auto_report_time`: Time of day to automatically audit and send your email (e.g. `"21:00"`).
-- `idle_threshold_seconds`: Seconds of keyboard/mouse inactivity before being marked AFK (default: `180` = 3 mins).
-- `ignored_apps`: Executables to ignore entirely (e.g. password managers).
-- `mask_titles`: Keywords to scrub from window titles before logging.
+You can tailor tracker behavior, schedule, and privacy controls directly in `config.json`:
 
+```json
+{
+  "tracker": {
+    "tick_interval_seconds": 5,
+    "idle_threshold_seconds": 180,
+    "audio_idle_threshold_seconds": 1800
+  },
+  "privacy": {
+    "ignored_apps": [
+      "1Password.exe",
+      "Bitwarden.exe",
+      "Telegram.exe",
+      "Spotify.exe"
+    ],
+    "ignored_titles": [
+      "reddit.com",
+      "example-news.com"
+    ],
+    "mask_titles": [
+      "Bank",
+      "PayPal",
+      "Incognito"
+    ],
+    "custom_title_masks": {
+      "secret-project": "Project Alpha Research",
+      "personal-portal": "Doing Something Strange"
+    }
+  },
+  "schedule": {
+    "auto_report_time": "21:00",
+    "auto_audit_yesterday_on_startup": true
+  }
+}
+```
+
+#### 🔒 Privacy & Blocking Controls (Ignore Any Programs or Website URLs)
+You have full flexibility to choose which programs, websites, or URLs get tracked, masked, or completely blocked from reaching Gemini:
+- **`ignored_apps` (Block Any Program)**: Completely drops any application (`.exe`) listed here (e.g. password managers, chat apps, games). Zero seconds are logged, zero entries are recorded to the database, and zero data is sent to Gemini.
+- **`ignored_titles` (Block Any Websites or URLs)**: Completely ignores browser tabs or windows whose title contains any of these domains, URLs, or keywords (e.g. `"reddit.com"`, `"example-site.com"`, or any URL you prefer). The sampling tick is dropped on the spot with zero logging.
+- **`mask_titles` (Scrub Sensitive Words)**: Replaces sensitive window titles with `[Protected <Word> Content]` (e.g. `"Bank"`, `"PayPal"`). Keeps the duration logged for daily metrics while hiding personal account details and URLs from Gemini.
+- **`custom_title_masks` (Private Custom Aliasing)**: Map any website URL, domain, or window title keyword to a custom label you recognize (e.g. `"personal-portal": "Doing Something Strange"` or `"internal-site": "Project Alpha"`). The session duration is tracked under your custom label, keeping real URLs, domains, and page titles 100% hidden from the AI.
 ---
 
 ## 🖥️ Running & Managing the Tracker
