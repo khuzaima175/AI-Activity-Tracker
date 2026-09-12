@@ -333,8 +333,11 @@ def acquire_pid_lock(pid_file: Path, check_process_table: bool = True) -> bool:
     # 2. Fallback check: inspect active processes for other main.py daemons
     if check_process_table:
         try:
-            for p in psutil.process_iter(["pid", "cmdline"]):
+            for p in psutil.process_iter(["pid", "name", "cmdline"]):
                 if p.info["pid"] != current_pid and p.info["cmdline"]:
+                    p_name = (p.info["name"] or "").lower()
+                    if not p_name.startswith("python"):
+                        continue
                     cmdline_str = " ".join(p.info["cmdline"])
                     # Match daemon or tray instances of this project
                     if "main.py" in cmdline_str and not any(flag in cmdline_str for flag in ("--status", "--test-delivery", "--audit-now")):
