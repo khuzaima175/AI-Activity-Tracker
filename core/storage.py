@@ -337,3 +337,20 @@ class ActivityStorage:
         with self._lock:
             return copy.deepcopy(self.current_data)
 
+    def get_yesterday_data(self) -> Optional[Dict[str, Any]]:
+        """Retrieve yesterday's archived data dictionary if it exists."""
+        from datetime import timedelta
+        with self._lock:
+            yesterday_str = (date.today() - timedelta(days=1)).isoformat()
+            archive_path = self.archive_folder / f"activity_{yesterday_str}.json"
+            if archive_path.exists():
+                try:
+                    with open(archive_path, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                        if isinstance(data, dict):
+                            return data
+                except Exception as e:
+                    print(f"[Storage] Warning loading yesterday's archive: {e}")
+            return None
+
+

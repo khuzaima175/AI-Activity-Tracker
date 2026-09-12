@@ -125,12 +125,27 @@ def _render_ascii_bar(pct: float, width: int = 16) -> str:
     return "█" * filled + "░" * (width - filled)
 
 
-def print_status(storage: ActivityStorage):
-    """Print an executive, highly readable real-time focus dashboard and timeline."""
-    data = storage.get_current_data()
-    from core.distillation import format_duration
+def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_limit: Optional[int] = None):
+    """Print an executive, highly readable real-time focus dashboard and timeline.
 
-    today_str = data.get("date", date.today().isoformat())
+    Includes Late-Night Session Continuity Bridge: when inspecting early in the morning
+    (00:00 - 05:00), automatically displays the ongoing continuous session from yesterday
+    evening across midnight!
+    """
+    from core.distillation import format_duration, parse_time_to_minutes
+
+    now_dt = datetime.now()
+
+    if view_yesterday:
+        data = storage.get_yesterday_data()
+        if not data:
+            print("\n[Status] No archived activity found for yesterday.\n")
+            return
+        today_str = data.get("date", "Yesterday")
+    else:
+        data = storage.get_current_data()
+        today_str = data.get("date", date.today().isoformat())
+
     total_sec = data.get("total_tracked_seconds", 0)
     afk_sec = data.get("afk_seconds", 0)
     work_sec = max(0, total_sec - afk_sec)
@@ -139,9 +154,29 @@ def print_status(storage: ActivityStorage):
     activities = data.get("activities", {})
 
     print("\n" + "=" * 68)
-    print(f"📊 SILENT AUDITOR — REAL-TIME FOCUS STATUS ({today_str})")
+    title_label = "YESTERDAY'S FOCUS AUDIT" if view_yesterday else "REAL-TIME FOCUS STATUS"
+    print(f"📊 SILENT AUDITOR — {title_label} ({today_str})")
     print("=" * 68)
     print(f"🕒 Total Span: {format_duration(total_sec)}   │  💻 Active: {format_duration(work_sec)} ({work_pct}%)   │  ☕ AFK: {format_duration(afk_sec)} ({afk_pct}%)")
+
+    # Late-Night Session Continuity Bridge (00:00 - 05:00 AM)
+    yesterday_night_blocks = []
+    if not view_yesterday and (now_dt.hour < 5 or (hours_limit and hours_limit >= 3)):
+        yesterday_data = storage.get_yesterday_data()
+        if yesterday_data:
+            y_blocks = yesterday_data.get("timeline_blocks", [])
+            # From 21:00 onwards or last 3 hours
+            cutoff_m = max(0, 1440 - (hours_limit * 60 if hours_limit else 180))
+            for b in y_blocks:
+                s_m = parse_time_to_minutes(b.get("start", "00:00"))
+                if s_m >= cutoff_m or b.get("end") == "23:59":
+                    yesterday_night_blocks.append(b)
+
+            if yesterday_night_blocks:
+                first_start = yesterday_night_blocks[0].get("start")
+                y_active_sec = sum(b.get("duration_seconds", 0) for b in yesterday_night_blocks if b.get("process") != "AFK")
+                comb_active = y_active_sec + work_sec
+                print(f"🌙 Continuous Night Sprint: [{first_start} - {now_dt.strftime('%H:%M')}] │ Active Work Across Midnight: {format_duration(comb_active)}")
 
     # 1. Real-Time Category Allocation Breakdown
     category_totals = {}
@@ -216,48 +251,43 @@ def print_status(storage: ActivityStorage):
                 count = len(minor_items)
                 print(f"      └─  + {count} quick glance tab{'s' if count > 1 else ''} (< 1m each, {format_duration(minor_sec)} total)")
 
-    # 3. Clean Chronological Timeline (Smart Compaction)
+    # 3. Clean Chronological Timeline (Smart Compaction & Bridge)
     timeline_blocks = data.get("timeline_blocks", [])
-    if timeline_blocks:
+    if timeline_blocks or yesterday_night_blocks:
         print("\n" + "-" * 68)
         print("🕒 CHRONOLOGICAL TIMELINE (Clean Flow with Exact Times):")
         print("-" * 68)
 
-        merged_timeline = []
-        current = None
+        def process_blocks(blocks_list):
+            merged = []
+            cur = None
+            for b in blocks_list:
+                dur = b.get("duration_seconds", 0)
+                proc = b.get("process", "Unknown")
+                raw_title = b.get("title", "")
+                clean_t = _clean_window_title(raw_title, proc)
+                start_t = b.get("start", "")
+                end_t = b.get("end", "")
 
-        for b in timeline_blocks:
-            dur = b.get("duration_seconds", 0)
-            proc = b.get("process", "Unknown")
-            raw_title = b.get("title", "")
-            clean_t = _clean_window_title(raw_title, proc)
-            start_t = b.get("start", "")
-            end_t = b.get("end", "")
+                if dur < 15 and proc != "AFK":
+                    continue
 
-            # Filter momentary noise below 15s unless AFK
-            if dur < 15 and proc != "AFK":
-                continue
-
-            if (
-                current
-                and current["process"] == proc
-                and (current["clean_title"] == clean_t or proc == "AFK")
-            ):
-                current["end"] = end_t
-                current["duration"] += dur
-            else:
-                if current and current["duration"] >= 20:
-                    merged_timeline.append(current)
-                current = {
-                    "start": start_t,
-                    "end": end_t,
-                    "process": proc,
-                    "clean_title": clean_t,
-                    "duration": dur,
-                }
-
-        if current and current["duration"] >= 20:
-            merged_timeline.append(current)
+                if cur and cur["process"] == proc and (cur["clean_title"] == clean_t or proc == "AFK"):
+                    cur["end"] = end_t
+                    cur["duration"] += dur
+                else:
+                    if cur and cur["duration"] >= 20:
+                        merged.append(cur)
+                    cur = {
+                        "start": start_t,
+                        "end": end_t,
+                        "process": proc,
+                        "clean_title": clean_t,
+                        "duration": dur,
+                    }
+            if cur and cur["duration"] >= 20:
+                merged.append(cur)
+            return merged
 
         def get_badge(proc: str, title: str) -> str:
             if proc == "AFK":
@@ -275,16 +305,27 @@ def print_status(storage: ActivityStorage):
                 return "🔒"
             return "🌐"
 
-        for item in merged_timeline[-25:]:
+        def print_item(item):
             dur_f = format_duration(item["duration"])
             badge = get_badge(item["process"], item["clean_title"])
             clean_title_display = item["clean_title"] if len(item["clean_title"]) <= 65 else item["clean_title"][:62] + "..."
-
             if item["process"] == "AFK":
                 print(f"  [{item['start']} - {item['end']}] ({dur_f:>4})  {badge}  Away From Desk / Rest Break")
             else:
                 proc_label = item["process"][:-4] if item["process"].lower().endswith(".exe") else item["process"]
                 print(f"  [{item['start']} - {item['end']}] ({dur_f:>4})  {badge}  {proc_label}: {clean_title_display}")
+
+        if yesterday_night_blocks and not view_yesterday:
+            merged_y = process_blocks(yesterday_night_blocks)
+            if merged_y:
+                print("  ─── 🌙 Yesterday Late-Night Flow (Bridged Across Midnight) ───")
+                for item in merged_y[-10:]:
+                    print_item(item)
+                print("  ─── ☀️ Today (00:00 - Present) ───")
+
+        merged_today = process_blocks(timeline_blocks)
+        for item in merged_today[-25:]:
+            print_item(item)
 
     print("=" * 68 + "\n")
 
@@ -340,7 +381,7 @@ def acquire_pid_lock(pid_file: Path, check_process_table: bool = True) -> bool:
                         continue
                     cmdline_str = " ".join(p.info["cmdline"])
                     # Match daemon or tray instances of this project
-                    if "main.py" in cmdline_str and not any(flag in cmdline_str for flag in ("--status", "--test-delivery", "--audit-now")):
+                    if "main.py" in cmdline_str and not any(flag in cmdline_str for flag in ("--status", "--yesterday", "--hours", "--test-delivery", "--audit-now")):
                         return False
         except Exception:
             pass
@@ -418,6 +459,8 @@ def main():
     parser.add_argument("--tray", action="store_true", help="Run with Windows System Tray icon")
     parser.add_argument("--audit-now", action="store_true", help="Immediately run audit on today's data and exit")
     parser.add_argument("--status", action="store_true", help="Print today's tracked metrics and exit")
+    parser.add_argument("--yesterday", action="store_true", help="Print yesterday's full metrics and exit")
+    parser.add_argument("--hours", type=int, default=None, help="Filter status timeline to last N hours (spans midnight)")
     parser.add_argument("--test-delivery", action="store_true", help="Send test notification to configured channels")
     parser.add_argument("--daemon", action="store_true", help="Run tracking daemon (default)")
 
@@ -429,8 +472,8 @@ def main():
     dispatcher = DeliveryDispatcher(config.delivery)
 
     # Quick actions (do not require daemon PID lock)
-    if args.status:
-        print_status(storage)
+    if args.status or args.yesterday:
+        print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours)
         return
 
     if args.test_delivery:

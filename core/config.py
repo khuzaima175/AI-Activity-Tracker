@@ -19,6 +19,7 @@ class TrackerConfig:
     tick_interval_seconds: int = 5
     idle_threshold_seconds: int = 180
     min_duration_seconds: int = 30
+    audio_idle_threshold_seconds: int = 1800  # 30m when background audio is actively rendering
 
 
 @dataclass
@@ -166,6 +167,7 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         tick_interval_seconds=int(tracker_raw.get("tick_interval_seconds", 5)),
         idle_threshold_seconds=int(tracker_raw.get("idle_threshold_seconds", 180)),
         min_duration_seconds=int(tracker_raw.get("min_duration_seconds", 30)),
+        audio_idle_threshold_seconds=int(tracker_raw.get("audio_idle_threshold_seconds", 1800)),
     )
 
     privacy_raw = raw_data.get("privacy", {})

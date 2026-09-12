@@ -135,6 +135,26 @@ class TestActivityStorage(unittest.TestCase):
         raw_backup = self.config.archive_folder / "activity_2026-09-10_raw.json"
         self.assertTrue(raw_backup.exists())
 
+    def test_get_yesterday_data(self):
+        from datetime import date, timedelta
+        yesterday_str = (date.today() - timedelta(days=1)).isoformat()
+        y_data = {
+            "date": yesterday_str,
+            "total_tracked_seconds": 7200,
+            "afk_seconds": 1200,
+            "activities": {"Code.exe": {"app.py": 6000}},
+            "timeline_blocks": [{"start": "22:00", "end": "23:40", "process": "Code.exe", "title": "app.py", "duration_seconds": 6000}],
+            "audited": True,
+        }
+        y_path = self.config.archive_folder / f"activity_{yesterday_str}.json"
+        with open(y_path, "w", encoding="utf-8") as f:
+            json.dump(y_data, f)
+
+        fetched = self.storage.get_yesterday_data()
+        self.assertIsNotNone(fetched)
+        self.assertEqual(fetched["date"], yesterday_str)
+        self.assertEqual(fetched["total_tracked_seconds"], 7200)
+
 
 if __name__ == "__main__":
     unittest.main()

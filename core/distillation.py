@@ -259,6 +259,15 @@ def distill_activity_data(
     if current_session and (current_session["duration"] >= min_dur or current_session.get("is_game") or current_session["process"] == "AFK"):
         condensed_timeline.append(current_session)
 
+    # Extract closing productive sessions (last non-AFK, non-system blocks logged before day end)
+    closing_work_sessions = []
+    for s in reversed(condensed_timeline):
+        if s["process"] not in ("AFK", "System") and not s.get("is_gap"):
+            closing_work_sessions.append(s)
+            if len(closing_work_sessions) >= 3:
+                break
+    closing_work_sessions.reverse()
+
     return {
         "date": target_date,
         "total_tracked_seconds": total_tracked,
@@ -275,6 +284,7 @@ def distill_activity_data(
         "gaming_apps": gaming_apps,
         "gaming_totals": gaming_totals,
         "timeline": condensed_timeline,
+        "closing_work_sessions": closing_work_sessions,
     }
 
 
@@ -297,6 +307,15 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
         f"- Away From Keyboard (AFK / Screen Breaks): {afk_time}",
         "",
     ]
+
+    # Dedicated morning launchpad closing work context
+    if distilled.get("closing_work_sessions"):
+        lines.append("=== 🚀 CLOSING WORK SESSIONS (MORNING LAUNCHPAD CONTEXT) ===")
+        lines.append("These were the final active tasks or files worked on before day end:")
+        for cw in distilled["closing_work_sessions"]:
+            dur_fmt = format_duration(cw["duration"])
+            lines.append(f"  - [{cw['start']} - {cw['end']}] ({dur_fmt}) {cw['process']}: {cw['title']}")
+        lines.append("")
 
     # Dedicated gaming highlight section in prompt
     if distilled.get("gaming_apps"):
@@ -397,6 +416,7 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
             "- **🌟 Daily Wins & Highlights**: [Key achievements and strong habits demonstrated today]",
             "- **⚠️ Attention & Energy Leaks**: [Where friction, fatigue, or rabbit holes occurred]",
             "- **💡 Actionable Idea for Tomorrow's Routine**: [1 practical directive to kick off tomorrow smoothly]",
+            "- **🚀 Tomorrow Morning Launchpad (3 Concrete Next Steps)**: [Based directly on the closing work sessions above, provide exactly 3 low-friction, immediate first steps to execute tomorrow morning to eliminate startup paralysis]",
         ]
     )
 

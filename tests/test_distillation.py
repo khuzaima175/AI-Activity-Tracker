@@ -55,6 +55,11 @@ class TestDistillation(unittest.TestCase):
         self.assertIn("FastAPI Docs", prompt)
         self.assertIn("Focus & Energy Score", prompt)
 
+        # Check Morning Launchpad
+        self.assertIn("closing_work_sessions", distilled)
+        self.assertIn("=== 🚀 CLOSING WORK SESSIONS (MORNING LAUNCHPAD CONTEXT) ===", prompt)
+        self.assertIn("🚀 Tomorrow Morning Launchpad", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

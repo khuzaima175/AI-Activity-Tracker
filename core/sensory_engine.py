@@ -36,6 +36,23 @@ def get_idle_time_seconds() -> float:
     return 0.0
 
 
+def check_active_audio_playback() -> Tuple[bool, Optional[str]]:
+    """Check if any application is actively rendering audio through Windows CoreAudio.
+
+    Uses pycaw to inspect AudioSessionState (1 = Active).
+    Returns (True, process_name) if audio is actively playing, else (False, None).
+    """
+    try:
+        from pycaw.pycaw import AudioUtilities
+        sessions = AudioUtilities.GetAllSessions()
+        for session in sessions:
+            if session.State == 1 and session.Process:
+                return True, session.Process.name()
+    except Exception:
+        pass
+    return False, None
+
+
 class SensoryEngine:
     """Windows active window & AFK sensory tracker."""
 
@@ -122,20 +139,30 @@ class SensoryEngine:
             self.guardian.check_and_nudge("AFK", "System Sleep", elapsed_sec, is_afk=True)
             return
 
-        # 2. Check Input Idle Time (AFK) with Smart Media Awareness
-        # If user is watching a video (YouTube, Netflix, VLC, etc.), relax idle threshold to 20m
+        # 2. Check Input Idle Time (AFK) with Smart Media & Audio Awareness
         idle_seconds = get_idle_time_seconds()
         proc_name, title = self.get_active_window_info()
 
         is_media = any(
             marker in title.lower() or marker in proc_name.lower()
-            for marker in ("youtube", "netflix", "vlc", "spotify", "twitch", "prime video", "potplayer", "mpv")
+            for marker in ("youtube", "netflix", "vlc", "spotify", "twitch", "prime video", "potplayer", "mpv", "netmirror")
         )
-        effective_idle_threshold = (
-            max(self.config.tracker.idle_threshold_seconds, 1200)  # 20 min for videos
-            if is_media
-            else self.config.tracker.idle_threshold_seconds
-        )
+
+        audio_playing = False
+        audio_proc = None
+        # Check active audio rendering only when keyboard/mouse reaches standard idle threshold (0% CPU idle check)
+        if idle_seconds >= self.config.tracker.idle_threshold_seconds:
+            audio_playing, audio_proc = check_active_audio_playback()
+
+        if audio_playing:
+            effective_idle_threshold = max(
+                self.config.tracker.idle_threshold_seconds,
+                getattr(self.config.tracker, "audio_idle_threshold_seconds", 1800),
+            )
+        elif is_media:
+            effective_idle_threshold = max(self.config.tracker.idle_threshold_seconds, 1200)  # 20 min for videos
+        else:
+            effective_idle_threshold = self.config.tracker.idle_threshold_seconds
 
         is_afk = idle_seconds >= effective_idle_threshold
 

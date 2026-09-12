@@ -60,35 +60,61 @@
   - Updated `FocusGuardian.is_educational_content()` to check both educational keywords and whitelisted creators.
 - **Files Modified**: [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [core/guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/guardian.py), [tests/test_guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_guardian.py).
 
+#### 6. Windows CoreAudio Background Playback Detection (`pycaw`)
+- **Problem**: Smart Media Awareness previously only inspected the *foreground* window title. When listening to background audio (Spotify, podcast in a minimized tab, lecture on second monitor) while taking handwritten notes, keyboard/mouse idle exceeded 3 minutes and triggered false AFK flags.
+- **How It Was Fixed**:
+  - Integrated `pycaw` to query Windows CoreAudio sessions (`session.State == 1`).
+  - When keyboard/mouse is idle, `check_active_audio_playback()` verifies whether audio is actively rendering through speakers/headphones.
+  - If active audio is detected, the idle threshold automatically relaxes to `audio_idle_threshold_seconds` (default: 30 minutes / 1800s), completely eliminating false AFK tags.
+- **Files Modified**: [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [requirements.txt](file:///g:/Important%20Projects/AI%20activity%20Tracker/requirements.txt), [tests/test_sensory.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_sensory.py).
+
+#### 7. Morning Launchpad (Next-Day Startup Directives)
+- **Problem**: Morning startup paralysis—starting work the next day often suffers from not having immediate, concrete next steps on where yesterday's work left off.
+- **How It Was Fixed**:
+  - In [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py), the distillation engine extracts `closing_work_sessions` (the last active, productive files/tasks before day end) and injects them directly into the Gemini prompt under `=== 🚀 CLOSING WORK SESSIONS (MORNING LAUNCHPAD CONTEXT) ===`.
+  - Section 9 of the prompt now mandates:
+    `- 🚀 Tomorrow Morning Launchpad (3 Concrete Next Steps): Formulate exactly 3 low-friction, immediate first steps to execute tomorrow morning based on where today's work concluded.`
+- **Files Modified**: [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py), [tests/test_distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_distillation.py).
+
+#### 8. Late-Night Session Continuity Bridge (`--status` & `--yesterday`)
+- **Problem**: When working past midnight (e.g. 00:35 AM), `--status` restarted from 00:00, making it look like the ongoing late-night session starting at 22:30 had vanished.
+- **How It Was Fixed**:
+  - In [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), added `get_yesterday_data()`.
+  - In [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), when inspecting `--status` in early morning hours ($< 05:00$ AM), the dashboard automatically bridges yesterday's late-evening blocks across midnight into today's timeline:
+    `🌙 Continuous Night Sprint: [21:05 - 00:51] │ Active Work Across Midnight: 2h 40m`
+    Shows `─── 🌙 Yesterday Late-Night Flow ───` followed by `─── ☀️ Today (00:00 - Present) ───`.
+  - Added `--yesterday` flag to inspect yesterday's full 24-hour audit dashboard anytime.
+  - Added `--hours <N>` flag to inspect the last $N$ hours spanning midnight.
+- **Files Modified**: [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [tests/test_storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_storage.py).
+
 ---
 
 ## 📊 Verification & What Works
 
 | Component / Feature | Current Status | Verification Details |
 | :--- | :---: | :--- |
-| **Automated Test Suite** | ✅ **100% PASS** | **25/25 tests passing in ~0.07s** (`python -m unittest discover -s tests -p "test_*.py"`). |
+| **Automated Test Suite** | ✅ **100% PASS** | **28/28 tests passing in ~0.15s** (`python -m unittest discover -s tests -p "test_*.py"`). |
 | **Win32 Sensory Engine** | ✅ **Working** | Low-overhead 5s polling via `GetForegroundWindow` and `GetLastInputInfo`. |
+| **Audio Playback Detection** | ✅ **Working** | CoreAudio state check via `pycaw`; relaxes idle limit to 30m during background playback. |
 | **Smart Media Awareness** | ✅ **Working** | 20m idle relaxation for YouTube, Netflix, VLC, Spotify. |
+| **Morning Launchpad** | ✅ **Working** | Extracts closing work files; generates 3 low-friction morning startup directives in Section 9. |
+| **Late-Night Continuity Bridge** | ✅ **Working** | `--status` automatically bridges pre-midnight sprint into today's flow; `--yesterday` & `--hours`. |
 | **Retroactive AFK Deduction**| ✅ **Working** | Retroactively reassigns first 3m idle from foreground app to AFK (0 ghost work). |
 | **Atomic JSON Persistence** | ✅ **Working** | Atomic `os.replace` on temp file prevents JSON corruption. |
 | **Gaming Segregation** | ✅ **Working** | Factorio, Steam, repacks strictly isolated from deep work. |
 | **Focus Guardian Nudges** | ✅ **Working** | Windows toast alerts with educational & channel whitelisting. |
 | **Inline CSS XHTML Email** | ✅ **Working** | Dark mode table layout with 100% Gmail/Outlook compatibility + plain-text part. |
 | **Single-Instance Daemon** | ✅ **Working** | PID lock file + process table filter ignoring wrapper shells. |
-| **Terminal Dashboard** | ✅ **Working** | `python main.py --status` renders ASCII bars, collapsed tabs, and clean timeline. |
+| **Terminal Dashboard** | ✅ **Working** | `python main.py --status` renders ASCII bars, collapsed tabs, continuous night sprint banner. |
 
 ---
 
 ## ⚠️ Known Gotchas & Architectural Nuances
 
-1. **Active Window Audio Detection**:
-   - Currently, Smart Media Awareness checks the *foreground* window title.
-   - If audio/music is playing in a background window (e.g. Spotify playing while reading physical notes), the tracker relies on mouse/keyboard idle.
-   - *Future upgrade*: Integrate Windows CoreAudio (`pycaw`) to detect when audio streams are actively playing.
-2. **Scheduled Audit on Evening Boot**:
+1. **Scheduled Audit on Evening Boot**:
    - `check_scheduled_report` triggers when `now >= auto_report_time` (default `"21:00"`).
    - If you boot your PC at 21:30 for an evening gaming or coding session, it will generate an audit shortly after boot. If you prefer audits at midnight or later, set `"auto_report_time": "23:59"` in `config.json`.
-3. **Resend Sender Address**:
+2. **Resend Sender Address**:
    - Unless you verify a custom domain in Resend, keep `email_from` formatted with `onboarding@resend.dev` (e.g. `"Khuzaima <onboarding@resend.dev>"`). Custom display names work freely.
 
 ---
@@ -96,9 +122,9 @@
 ## 🚀 Future Feature Roadmap
 
 - [ ] **`--weekly-audit`**: Aggregate the past 7 days of `data/archive/*.json` into a weekly executive momentum report.
-- [ ] **CoreAudio Playback Awareness**: Query Windows audio endpoint volume/session state to prevent AFK during background podcasts.
 - [ ] **Battery Life Optimization**: Dynamically relax tick interval from 5s to 15s when laptop unplugged (`GetSystemPowerStatus`).
 - [ ] **Tray Icon Single-Click Dashboard**: Add a "View Today's Status" menu item in `core/tray.py`.
+- [ ] **Flow State "Do Not Disturb" Shield**: Automatically toggle Windows Focus Assist during sustained $>45$m coding blocks.
 
 ---
 

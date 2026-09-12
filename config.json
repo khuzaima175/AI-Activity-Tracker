@@ -2,7 +2,8 @@
   "tracker": {
     "tick_interval_seconds": 5,
     "idle_threshold_seconds": 180,
-    "min_duration_seconds": 30
+    "min_duration_seconds": 30,
+    "audio_idle_threshold_seconds": 1800
   },
   "privacy": {
     "ignored_apps": [
