@@ -5,8 +5,74 @@ activities by application and duration, compresses the timeline into chronologic
 work sessions, and formats a clean, token-efficient payload for Gemini.
 """
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from core.config import TrackerConfig
+
+GAME_PROCESSES = {
+    "factorio.exe",
+    "steam.exe",
+    "steamwebhelper.exe",
+    "epicgameslauncher.exe",
+    "gta5.exe",
+    "cyberpunk2077.exe",
+    "witcher3.exe",
+    "eldenring.exe",
+    "minecraft.exe",
+    "javaw.exe",
+    "csgo.exe",
+    "cs2.exe",
+    "dota2.exe",
+    "valorant.exe",
+    "r5apex.exe",
+    "overwatch.exe",
+    "fortniteclient-win64-shipping.exe",
+    "leagueclient.exe",
+    "genshinimpact.exe",
+    "starrail.exe",
+    "rpcs3.exe",
+    "yuzu.exe",
+    "ryujinx.exe",
+    "cemu.exe",
+    "retroarch.exe",
+    "dolphin.exe",
+}
+
+GAME_KEYWORDS = (
+    "factorio",
+    "mortal kombat",
+    "dodi repack",
+    "fitgirl repack",
+    "repack",
+    "gameplay",
+    "playstation",
+    "steam community",
+    "nexusmods",
+    "speedrun",
+)
+
+
+def is_game_activity(process_name: str, window_title: str) -> bool:
+    """Identify if an activity is a video game or gaming-related setup/repack."""
+    proc = process_name.lower()
+    title = window_title.lower()
+    if proc in GAME_PROCESSES:
+        return True
+    return any(kw in proc or kw in title for kw in GAME_KEYWORDS)
+
+
+def parse_time_to_minutes(time_str: str) -> int:
+    """Convert 'HH:MM' string to minutes from midnight."""
+    try:
+        parts = time_str.strip().split(":")
+        return int(parts[0]) * 60 + int(parts[1])
+    except Exception:
+        return 0
+
+
+def format_minutes_to_time(minutes: int) -> str:
+    """Convert minutes from midnight back to 'HH:MM'."""
+    m = minutes % 1440
+    return f"{m // 60:02d}:{m % 60:02d}"
 
 
 def format_duration(seconds: int) -> str:
@@ -25,7 +91,7 @@ def distill_activity_data(
     raw_data: Dict[str, Any],
     tracker_config: TrackerConfig,
 ) -> Dict[str, Any]:
-    """Clean and filter raw day data to produce a distilled digest."""
+    """Clean, gap-detect, and filter raw day data to produce an accurate digest."""
     min_dur = tracker_config.min_duration_seconds
     activities = raw_data.get("activities", {})
     total_tracked = raw_data.get("total_tracked_seconds", 0)
@@ -34,51 +100,122 @@ def distill_activity_data(
 
     filtered_apps: Dict[str, List[Dict[str, Any]]] = {}
     app_totals: Dict[str, int] = {}
+    gaming_apps: Dict[str, List[Dict[str, Any]]] = {}
+    gaming_totals: Dict[str, int] = {}
     total_screen_time = 0
+    total_gaming_time = 0
 
     for app_name, titles in activities.items():
-        if app_name.lower() in ("afk", "system sleep / hibernation"):
+        if app_name.lower() in ("afk", "system sleep / hibernation", "system sleep / inactive gap"):
             continue
 
         clean_entries = []
         app_sec = 0
 
         for title, dur in titles.items():
-            if dur >= min_dur:
-                clean_entries.append({"title": title, "duration": dur, "formatted": format_duration(dur)})
+            if dur >= min_dur or is_game_activity(app_name, title):
+                entry = {"title": title, "duration": dur, "formatted": format_duration(dur)}
+                clean_entries.append(entry)
                 app_sec += dur
 
         if clean_entries:
-            # Sort windows by duration descending
             clean_entries.sort(key=lambda x: x["duration"], reverse=True)
             filtered_apps[app_name] = clean_entries
             app_totals[app_name] = app_sec
             total_screen_time += app_sec
 
+            # Check if gaming
+            game_entries = [e for e in clean_entries if is_game_activity(app_name, e["title"])]
+            if game_entries or is_game_activity(app_name, ""):
+                gaming_apps[app_name] = game_entries if game_entries else clean_entries
+                game_sec = sum(e["duration"] for e in gaming_apps[app_name])
+                gaming_totals[app_name] = game_sec
+                total_gaming_time += game_sec
+
     # Sort apps by total time spent descending
     sorted_apps = sorted(filtered_apps.keys(), key=lambda k: app_totals.get(k, 0), reverse=True)
 
-    # Distill chronological timeline sessions
-    timeline_blocks = raw_data.get("timeline_blocks", [])
-    condensed_timeline = []
-    current_session = None
+    # Distill chronological timeline sessions with gap detection
+    raw_blocks = raw_data.get("timeline_blocks", [])
+    condensed_timeline: List[Dict[str, Any]] = []
+    current_session: Optional[Dict[str, Any]] = None
 
-    for block in timeline_blocks:
+    for block in raw_blocks:
         dur = block.get("duration_seconds", 0)
         proc = block.get("process", "Unknown")
         title = block.get("title", "")
         start_t = block.get("start", "")
         end_t = block.get("end", "")
 
-        if dur < min_dur and proc != "AFK":
-            # Check if this can extend the current session if it's the same process
+        # 1. Decompose extended AFK blocks where system was mostly asleep/off
+        # e.g. start=09:41, end=11:03 (82m), but dur=586s (10m)
+        if proc == "AFK" and start_t and end_t:
+            s_min = parse_time_to_minutes(start_t)
+            e_min = parse_time_to_minutes(end_t)
+            span_m = e_min - s_min if e_min >= s_min else (1440 - s_min + e_min)
+            if span_m >= 15 and dur < (span_m * 60 - 300):
+                # Flush existing session
+                if current_session:
+                    condensed_timeline.append(current_session)
+                    current_session = None
+
+                active_idle_m = max(1, dur // 60)
+                idle_end_m = s_min + active_idle_m
+                idle_end_t = format_minutes_to_time(idle_end_m)
+
+                condensed_timeline.append({
+                    "start": start_t,
+                    "end": idle_end_t,
+                    "process": "AFK",
+                    "title": "Away From Keyboard / Idle Pause",
+                    "duration": dur,
+                    "category": "Offline",
+                })
+                sleep_gap_sec = (span_m - active_idle_m) * 60
+                condensed_timeline.append({
+                    "start": idle_end_t,
+                    "end": end_t,
+                    "process": "System",
+                    "title": "⏸️ System Sleep / Offline Gap",
+                    "duration": sleep_gap_sec,
+                    "category": "Offline",
+                    "is_gap": True,
+                })
+                continue
+
+        # 2. Check for wall-clock gap between previous session and current block
+        if current_session and start_t:
+            cur_end_m = parse_time_to_minutes(current_session["end"])
+            next_start_m = parse_time_to_minutes(start_t)
+            gap_m = next_start_m - cur_end_m if next_start_m >= cur_end_m else (1440 - cur_end_m + next_start_m)
+            if gap_m >= 5:
+                # Flush previous session
+                if current_session["duration"] >= min_dur or current_session.get("is_game") or current_session["process"] == "AFK":
+                    condensed_timeline.append(current_session)
+                gap_sec = gap_m * 60
+                gap_label = "Overnight Sleep / Offline Gap" if gap_sec >= 14400 else "System Sleep / Offline Gap"
+                condensed_timeline.append({
+                    "start": current_session["end"],
+                    "end": start_t,
+                    "process": "System",
+                    "title": f"⏸️ {gap_label}",
+                    "duration": gap_sec,
+                    "category": "Offline",
+                    "is_gap": True,
+                })
+                current_session = None
+
+        # Filter out sub-10s momentary noise (unless it's a game)
+        is_game = is_game_activity(proc, title)
+        if dur < min_dur and proc != "AFK" and not is_game:
             if current_session and current_session["process"] == proc:
                 current_session["end"] = end_t
                 current_session["duration"] += dur
                 continue
-            elif dur < 10:  # Skip momentary sub-10s noise
+            elif dur < 10:
                 continue
 
+        # Merge contiguous activity if same process and title
         if (
             current_session
             and current_session["process"] == proc
@@ -87,17 +224,21 @@ def distill_activity_data(
             current_session["end"] = end_t
             current_session["duration"] += dur
         else:
-            if current_session and current_session["duration"] >= min_dur:
+            if current_session and (current_session["duration"] >= min_dur or current_session.get("is_game") or current_session["process"] == "AFK"):
                 condensed_timeline.append(current_session)
+
+            category = "Gaming" if is_game else ("Offline" if proc in ("AFK", "System") else "Work/Media")
             current_session = {
                 "start": start_t,
                 "end": end_t,
                 "process": proc,
                 "title": title,
                 "duration": dur,
+                "is_game": is_game,
+                "category": category,
             }
 
-    if current_session and current_session["duration"] >= min_dur:
+    if current_session and (current_session["duration"] >= min_dur or current_session.get("is_game") or current_session["process"] == "AFK"):
         condensed_timeline.append(current_session)
 
     return {
@@ -105,12 +246,16 @@ def distill_activity_data(
         "total_tracked_seconds": total_tracked,
         "total_screen_time_seconds": total_screen_time,
         "afk_seconds": afk_seconds,
+        "gaming_seconds": total_gaming_time,
         "formatted_screen_time": format_duration(total_screen_time),
         "formatted_afk_time": format_duration(afk_seconds),
+        "formatted_gaming_time": format_duration(total_gaming_time),
         "formatted_total_time": format_duration(total_tracked),
         "sorted_apps": sorted_apps,
         "app_totals": app_totals,
         "filtered_apps": filtered_apps,
+        "gaming_apps": gaming_apps,
+        "gaming_totals": gaming_totals,
         "timeline": condensed_timeline,
     }
 
@@ -121,6 +266,7 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
     screen_time = distilled["formatted_screen_time"]
     afk_time = distilled["formatted_afk_time"]
     total_time = distilled["formatted_total_time"]
+    gaming_time = distilled.get("formatted_gaming_time", "0m")
 
     lines = [
         f"You are the Silent AI Daily Auditor, an elite executive focus and productivity coach.",
@@ -128,68 +274,86 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
         "",
         f"=== OVERVIEW ===",
         f"- Date: {date_str}",
-        f"- Total Day Span Logged: {total_time}",
-        f"- Active Screen Work Time: {screen_time}",
-        f"- Away From Keyboard (AFK / Breaks / Rest): {afk_time}",
+        f"- Total Active Screen Span Logged: {screen_time}",
+        f"- Gaming & Interactive Recreation Time: {gaming_time}",
+        f"- Away From Keyboard (AFK / Screen Breaks): {afk_time}",
         "",
-        "=== DETAILED TIME TALLY BY APPLICATION & WINDOW TITLE ===",
     ]
 
+    # Dedicated gaming highlight section in prompt
+    if distilled.get("gaming_apps"):
+        lines.append("=== 🎮 DETECTED GAMING & RECREATIONAL ACTIVITY (MANDATORY GAMING LOG) ===")
+        lines.append("IMPORTANT: These are VIDEO GAMES. Do NOT classify them as Deep Work or Software Engineering!")
+        for g_app, g_items in distilled["gaming_apps"].items():
+            g_tot = distilled["gaming_totals"].get(g_app, 0)
+            lines.append(f"  • {g_app} (Total: {format_duration(g_tot)})")
+            for item in g_items:
+                lines.append(f"      - {item['formatted']}: \"{item['title']}\"")
+        lines.append("")
+
+    lines.append("=== DETAILED TIME TALLY BY APPLICATION & WINDOW TITLE ===")
     for app in distilled["sorted_apps"]:
         app_total_sec = distilled["app_totals"][app]
         app_fmt = format_duration(app_total_sec)
-        lines.append(f"\n[Application: {app}] (Total: {app_fmt})")
+        badge = " [🎮 Game]" if is_game_activity(app, "") else ""
+        lines.append(f"\n[Application: {app}{badge}] (Total: {app_fmt})")
         for item in distilled["filtered_apps"][app]:
             lines.append(f"  - {item['formatted']}: \"{item['title']}\"")
 
-    lines.append("\n=== CHRONOLOGICAL SESSION FLOW (Daily Routine Timeline with Exact Times) ===")
-    # Include full chronological day sessions (up to 300 to preserve full morning-to-night coverage)
+    lines.append("\n=== CHRONOLOGICAL SESSION FLOW (Daily Routine Timeline with Exact Times & Gaps) ===")
     for sess in distilled["timeline"][:300]:
         dur_fmt = format_duration(sess["duration"])
         proc = sess["process"]
         title = sess["title"]
-        lines.append(f"  [{sess['start']} - {sess['end']}] ({dur_fmt}) {proc}: {title}")
+        badge = " [🎮 Game]" if sess.get("is_game") else (" [⏸️ Offline Gap]" if sess.get("is_gap") else "")
+        lines.append(f"  [{sess['start']} - {sess['end']}] ({dur_fmt}){badge} {proc}: {title}")
 
     lines.extend(
         [
             "",
             "=== YOUR MISSION ===",
             "You are the user's Elite Personal Biographer, Daily Chronicler, and Executive Focus Coach.",
-            "This report is NOT just a narrow work log—it is a comprehensive, deeply detailed Daily Journal of the user's entire day's routine, activities, media, research, offline breaks, and creative output.",
+            "This report is a comprehensive, deeply detailed Daily Journal of the user's entire day's routine, activities, media, gaming, research, offline breaks, and creative output.",
             "Document the whole day with rich detail, narrative flair, and analytical clarity in clean GitHub Flavored Markdown.",
-            "IMPORTANT: Always preserve and display EXACT timestamps [HH:MM - HH:MM] for activities, video watches, work blocks, and breaks.",
+            "",
+            "=== CRITICAL REQUIREMENTS & RULES ===",
+            "1. GAMES ARE NEVER DEEP WORK: Video games (e.g., Factorio, Mortal Kombat, Steam games, repacks, emulators) MUST NEVER be classified as 'Deep Work & Code'! They belong strictly under 'Gaming & Interactive Play' (Row 2 in table, and Section 6).",
+            "2. PRESERVE EXACT TIMESTAMPS: Always display exact timestamps [HH:MM - HH:MM] for every session, video, game, work block, and break.",
+            "3. RESPECT OFFLINE GAPS: If the timeline indicates an 'Offline / Sleep Gap' (e.g. system power-off or sleep), DO NOT hallucinate that preceding activities (like browsing or Wikipedia) continued across the gap. Explicitly report that the system was offline or resting during those hours.",
+            "4. GRANULAR CHRONOLOGY: Section 4 MUST be a comprehensive, step-by-step chronological itinerary covering EVERY distinct phase and session across the day from start to finish. DO NOT compress the day into just 3 broad bullets!",
             "",
             "Categorize all activities accurately across their whole routine:",
-            "  - Deep Work: Coding, writing, terminal operations, architecture, project building.",
+            "  - Deep Work & Code: Programming, writing, terminal operations, Antigravity IDE, architecture, software building.",
+            "  - Gaming & Interactive Play: Video games (Factorio, Steam, Mortal Kombat, etc.), gaming downloads/setups, mods.",
             "  - Skill Acquisition & Learning: Technical tutorials, documentation, courses, Stack Overflow, GitHub.",
-            "  - Leisure, Media & Entertainment: YouTube videos (vlogs, gaming, music, memes), streaming, social feeds, gaming.",
+            "  - Leisure, Media & Entertainment: YouTube videos (vlogs, comedy, music), streaming platforms (NetMirror), movies, Wikipedia deep dives, social feeds.",
             "  - Communication & Social: Messaging, Discord, Slack, email, community interactions.",
-            "  - Offline / AFK: Meals, coffee breaks, gym/walks, screen-free rest periods.",
+            "  - Offline Life, Sleep & Breaks: Overnight sleep, system power-off periods, meals, coffee breaks, screen-free rest.",
             "",
             "Generate the report using EXACTLY this rich markdown layout:",
             "",
             f"# 📔 Daily Chronicle & Executive Audit: {date_str}",
             "",
             "## 1. 🌅 Day Story & Narrative Overview",
-            "*A rich 2-3 paragraph executive summary telling the complete narrative of the user's day: how it began, the key projects and learning highlights, the media and entertainment enjoyed, the daily rhythm and routine with exact time frames, and how the day concluded.*",
+            "*A rich 2-3 paragraph executive summary telling the complete narrative of the user's day: how it began, the games played and creative exploration, technical engineering highlights, media enjoyed, offline rest gaps, and how the day concluded.*",
             "",
             "## 2. 📊 Focus & Energy Score: [Score between 1.0 and 10.0]/10",
-            "*Provide an objective evaluation of today's discipline, creative output, and balance between deep focus and intentional leisure.*",
+            "*Provide an objective evaluation of today's discipline, creative throughput, and balance between deep focus, gaming/intentional leisure, and rest.*",
             "",
             "## 3. ⏱️ Holistic Routine & Time Breakdown",
             "| Routine Category | Duration | Percentage | Summary / Highlights |",
             "| :--- | :--- | :--- | :--- |",
-            "| **Deep Work & Engineering** | Xh Ym | Z% | Specific projects & files |",
-            "| **Skill Acquisition & Docs** | Xh Ym | Z% | Tech researched & educational videos |",
-            "| **Leisure, Media & Entertainment** | Xh Ym | Z% | YouTube, gaming, feeds |",
-            "| **Communication & Community** | Xh Ym | Z% | Discord, chat, collaboration |",
-            "| **Offline Life / AFK Breaks** | Xh Ym | Z% | Screen breaks, meals & rest |",
+            "| **💻 Deep Work & Code** | Xh Ym | Z% | Specific software projects, IDE files & terminal |",
+            "| **🎮 Gaming & Interactive Play** | Xh Ym | Z% | Factorio, Steam, gaming sessions & setups |",
+            "| **🎓 Skill Acquisition & Learning** | Xh Ym | Z% | Tech researched, documentation & tutorials |",
+            "| **🎬 Leisure, Media & Streaming** | Xh Ym | Z% | YouTube, movies, feeds, Wikipedia deep dives |",
+            "| **💬 Communication & Social** | Xh Ym | Z% | Discord, email, messaging |",
+            "| **💤 Offline Life, Sleep & Breaks** | Xh Ym | Z% | Overnight sleep, power-off gaps, AFK pauses |",
             "",
-            "## 4. 🕒 Chronological Daily Routine & Flow (Exact Times)",
-            "*Break down the day into distinct chronological phases with exact time ranges [HH:MM - HH:MM] based on the timeline blocks:*",
-            "- **🌅 Morning Session ([HH:MM - HH:MM])**: [When the day started, initial momentum, first focus blocks or browsing]",
-            "- **☀️ Midday & Afternoon Focus ([HH:MM - HH:MM])**: [Core work blocks, projects tackled, problem-solving sprints, breaks]",
-            "- **🌇 Evening & Wind-Down ([HH:MM - HH:MM])**: [Late research, leisure media, comedy/videos watched, relaxing, wrap-up]",
+            "## 4. 🕒 Chronological Daily Routine & Flow (Exact Times & Session Sequence)",
+            "*Provide a comprehensive, chronological sequence of EVERY distinct session across the day. Walk through the day phase by phase:*",
+            "- **[HH:MM - HH:MM] (Duration)** [Emoji Badge + Category]: [Rich description of activity, software/game/video engaged with, and context]",
+            "*(For offline or sleep gaps, explicitly state: e.g. `[11:29 - 12:31] (1h 2m) ⏸️ System Offline / Power-Off Gap`)*",
             "",
             "## 5. 🎬 Media & Video Journal (YouTube & Streaming Breakdown)",
             "*(Identify and catalog all streaming/video titles from the log. Explicitly include the EXACT TIME RANGE [HH:MM - HH:MM] when each video was watched. Distinguish educational study from leisure)*",
@@ -198,15 +362,20 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
             "| [HH:MM - HH:MM] | *[Exact or clean title]* | Xm | 🎓 Educational / 🎮 Leisure / 🎵 Music | *[What it covered or what was learned]* |",
             "*(If no media was logged, state: 'No streaming media logged today.')*",
             "",
-            "## 6. 💻 Projects, Code & Tasks Deep Dive",
-            "*Granular breakdown of specific projects, code files edited (e.g. in VS Code / Antigravity IDE), and terminal operations with exact timestamps:*",
+            "## 6. 🎮 Gaming, Interactive Play & Virtual Worlds",
+            "*(Dedicated deep dive into video games played, game downloads, or game strategy study with exact timestamps)*",
+            "- **[Game Title]** ([HH:MM - HH:MM], Duration Xm): [Detailed account of gameplay, mechanics/logistics engaged with, or game repack/download setup]",
+            "*(If no games were logged, state: 'No gaming sessions logged today.')*",
+            "",
+            "## 7. 💻 Software Engineering, Code & Professional Projects",
+            "*(Granular breakdown of specific projects, code files edited in Antigravity IDE / VS Code, and terminal operations with exact timestamps)*",
             "- **[Project / Repository / File]** ([HH:MM - HH:MM]): [Exact files worked on, duration, and what was developed or solved]",
             "",
-            "## 7. 📚 Research, Ideas & Knowledge Exploration",
-            "*Detailed notes on documentation, articles, search queries, or technical problems investigated:*",
+            "## 8. 📚 Research, Ideas & Knowledge Exploration",
+            "*(Detailed notes on documentation, articles, AI leaderboards, Wikipedia deep dives, or technical problems investigated)*",
             "- **[Topic / Technology]** ([HH:MM - HH:MM]): [Insights gathered, solutions discovered, or questions explored]",
             "",
-            "## 8. 🧭 The Coach & Biographer's Daily Reflections",
+            "## 9. 🧭 The Coach & Biographer's Daily Reflections",
             "- **🌟 Daily Wins & Highlights**: [Key achievements and strong habits demonstrated today]",
             "- **⚠️ Attention & Energy Leaks**: [Where friction, fatigue, or rabbit holes occurred]",
             "- **💡 Actionable Idea for Tomorrow's Routine**: [1 practical directive to kick off tomorrow smoothly]",
@@ -214,3 +383,4 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
     )
 
     return "\n".join(lines)
+

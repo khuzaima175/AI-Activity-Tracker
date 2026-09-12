@@ -106,7 +106,7 @@ def _categorize_activity(proc_name: str, title: str) -> str:
         return "Offline / Rest"
     if any(k in p_lower for k in ("code", "antigravity", "pycharm", "idea", "devenv", "terminal", "pwsh", "cmd", "bash", "sublime")):
         return "Code & Engineering"
-    if any(k in p_lower for k in ("factorio", "steam", "epicgames", "game", "league", "riot", "minecraft", "cyberpunk", "valorant")) or "game" in t_lower:
+    if any(k in p_lower for k in ("factorio", "steam", "epicgames", "game", "league", "riot", "minecraft", "cyberpunk", "valorant")) or any(k in t_lower for k in ("game", "factorio", "mortal kombat", "dodi repack", "fitgirl repack", "repack")):
         return "Gaming"
     if any(k in t_lower for k in ("youtube", "netflix", "prime video", "vlc", "spotify", "twitch", "disney", "movie", "series", "netmirror")):
         return "Media & Streaming"

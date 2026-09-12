@@ -108,13 +108,39 @@ class ActivityStorage:
                 self.flush()
                 return
 
+            # Check for unmonitored wall-clock gap (e.g. system sleep or tracker restart)
+            last_up = self.current_data.get("last_updated")
+            is_gap = False
+            if last_up:
+                try:
+                    prev_dt = datetime.fromisoformat(last_up)
+                    gap_seconds = (now - prev_dt).total_seconds()
+                    if gap_seconds >= 300:
+                        is_gap = True
+                        blocks = self.current_data.setdefault("timeline_blocks", [])
+                        if blocks:
+                            gap_start = blocks[-1]["end"]
+                            gap_end = now.strftime("%H:%M")
+                            if gap_start != gap_end:
+                                blocks.append(
+                                    {
+                                        "start": gap_start,
+                                        "end": gap_end,
+                                        "process": "System",
+                                        "title": "System Sleep / Offline Gap",
+                                        "duration_seconds": int(gap_seconds),
+                                    }
+                                )
+                except Exception:
+                    pass
+
             self.current_data["last_updated"] = now.isoformat()
             self.current_data["total_tracked_seconds"] += duration_seconds
 
             if is_afk:
                 self.current_data["afk_seconds"] += duration_seconds
-                p_name = "AFK"
-                w_title = "Away From Keyboard / Idle"
+                p_name = process_name or "AFK"
+                w_title = window_title or "Away From Keyboard / Idle"
             else:
                 p_name = process_name or "Unknown"
                 w_title = window_title or "Untitled Window"
@@ -128,7 +154,12 @@ class ActivityStorage:
             blocks = self.current_data.setdefault("timeline_blocks", [])
             time_str = now.strftime("%H:%M")
 
-            if blocks and blocks[-1]["process"] == p_name and blocks[-1]["title"] == w_title:
+            if (
+                not is_gap
+                and blocks
+                and blocks[-1]["process"] == p_name
+                and blocks[-1]["title"] == w_title
+            ):
                 blocks[-1]["end"] = time_str
                 blocks[-1]["duration_seconds"] += duration_seconds
             else:
