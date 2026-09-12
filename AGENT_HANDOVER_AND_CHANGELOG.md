@@ -96,6 +96,51 @@
   - Added comprehensive test in [tests/test_sensory.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_sensory.py).
 - **Files Modified**: [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [tests/test_sensory.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_sensory.py).
 
+#### 10. CoreAudio `pycaw` Background Thread COM Initialization Fix
+- **Problem**: `AudioUtilities.GetAllSessions()` failed with `OSError: [WinError -2147221008] CoInitialize has not been called` when executed from the sensory engine's background thread, causing active audio playback detection to silently return `(False, None)` on every background tick.
+- **How It Was Fixed**:
+  - In [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), wrapped `check_active_audio_playback` with `ctypes.windll.ole32.CoInitialize(None)` and `CoUninitialize()` so it reliably queries CoreAudio sessions on any worker thread.
+  - Added unit test in [tests/test_sensory.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_sensory.py) executing audio detection inside a background thread.
+- **Files Modified**: [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [tests/test_sensory.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_sensory.py).
+
+#### 11. Fixed Active Day Tracking Data Wipe on Past Day Archiving
+- **Problem**: In [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), `archive_day` checked `if day_date != today_str: self.current_data = self._default_schema()`. If past day data was archived after today's session began (e.g. boot recovery or on-demand audit), today's accumulated active metrics were completely wiped to 0 seconds.
+- **How It Was Fixed**:
+  - In [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), updated `archive_day` to only reset `self.current_data` if `self.current_data.get("date") == day_date`. If `current_data` is already tracking today, today's metrics are strictly preserved.
+  - In `retroactive_reassign_last_window_to_afk`, ensured it only deducts from work blocks, never `System` sleep blocks.
+  - Fixed gap start timestamp calculation when `timeline_blocks` is initially empty.
+- **Files Modified**: [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), [tests/test_storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_storage.py).
+
+#### 12. Fixed Focus Guardian Substring Collision on Cloud Storage (`x.com` vs `dropbox.com`)
+- **Problem**: `identify_distraction_platform` checked `kw in target_str`. Because `"x.com"` was matched as a raw substring, browsing `dropbox.com`, `box.com`, `tax.com`, or viewing code files like `index.common.js` falsely triggered Twitter distraction alerts.
+- **How It Was Fixed**:
+  - In [core/guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/guardian.py), used a domain boundary regex so `"x.com"` only matches standalone domains and URLs.
+  - Refined educational keywords in [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py) and [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json) from bare `"talk"` to `"tech talk"`, `"ted talk"`, `"conference talk"`, preventing general talk shows from being whitelisted as study material.
+- **Files Modified**: [core/guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/guardian.py), [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [tests/test_guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_guardian.py).
+
+#### 13. Segregated Productive Work from Gaming in Notification Delivery
+- **Problem**: Notifications, summary toasts, Discord embeds, and Telegram messages reported `formatted_screen_time` as **"Work Time"**, which included all gaming hours (e.g. Factorio), contradicting the gaming segregation requirement.
+- **How It Was Fixed**:
+  - In [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py), computed and exported `productive_work_seconds` and `formatted_work_time`.
+  - In [core/auditor.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/auditor.py), [core/delivery.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/delivery.py), clearly reported `Work: {work_fmt} | Gaming: {gaming_fmt} | AFK: {afk_fmt}` across toast, Discord, and Telegram.
+  - Relaxed Focus Score regex in `auditor.py` to allow markdown formatting (`**8.5**/10`).
+- **Files Modified**: [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py), [core/auditor.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/auditor.py), [core/delivery.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/delivery.py), [tests/test_distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_distillation.py).
+
+#### 14. Fixed Overnight Sleep Gaps for Early Sleepers and Late Risers
+- **Problem**: `compute_time_gap_minutes` strictly required `prev_end_m >= 1200` (20:00+) and `next_start_m <= 480` (08:00-). Retiring at 19:30 or waking up at 08:30 clamped the entire sleep gap to 0 minutes.
+- **How It Was Fixed**:
+  - In [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py), updated wrap-around calculation to allow realistic evening-to-morning spans while continuing to prevent 1-15m daytime clock jitter.
+  - Pruned bare `"repack"` from `GAME_KEYWORDS` to prevent `git repack` and `rpm repack` from being classified as video games.
+- **Files Modified**: [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py), [tests/test_distillation_games.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_distillation_games.py).
+
+#### 15. System Tray Auto-Report Schedule & "View Today's Status" Action
+- **Problem**: Running with `--tray` blocked on `tray_app.run()`, bypassing the scheduled 21:00 auto-audit loop entirely, and the tray menu had no way to view real-time status.
+- **How It Was Fixed**:
+  - In [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), moved scheduled report checking into a background daemon worker thread so it fires whether running in headless or tray mode.
+  - Added "View Today's Status" menu action in [core/tray.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/tray.py).
+  - In [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), filtered today's timeline when `--hours` is specified and rendered `⏸️` for System sleep gaps.
+- **Files Modified**: [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [core/tray.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/tray.py).
+
 ---
 
 ## 🔍 Verification & What Works Table
@@ -104,20 +149,21 @@
 | :--- | :--- | :--- |
 | **Custom Title Aliasing** | ✅ **Working** | Substrings replaced with custom alias (`"Doing Something Strange"`) before DB & Gemini. |
 | **Ignored Titles / Sites** | ✅ **Working** | Substrings in `ignored_titles` drop sampling ticks immediately (0s recorded, 0 sent). |
-| **CoreAudio Playback Detection** | ✅ **Working** | `pycaw` detects active sessions; relaxes idle threshold to 1800s during video/meetings. |
-| **Automated Test Suite** | ✅ **100% PASS** | **29/29 tests passing in ~0.15s** (`python -m unittest discover -s tests -p "test_*.py"`). |
+| **CoreAudio Playback Detection** | ✅ **Working** | `pycaw` with thread-safe `CoInitialize` detects active sessions; relaxes idle to 1800s. |
+| **Automated Test Suite** | ✅ **100% PASS** | **34/34 tests passing in ~0.19s** (`python -m unittest discover -s tests -p "test_*.py"`). |
 | **Win32 Sensory Engine** | ✅ **Working** | Low-overhead 5s polling via `GetForegroundWindow` and `GetLastInputInfo`. |
-| **Audio Playback Detection** | ✅ **Working** | CoreAudio state check via `pycaw`; relaxes idle limit to 30m during background playback. |
+| **Audio Playback Detection** | ✅ **Working** | Thread-safe CoreAudio state check via `pycaw`; relaxes idle limit to 30m during playback. |
 | **Smart Media Awareness** | ✅ **Working** | 20m idle relaxation for YouTube, Netflix, VLC, Spotify. |
 | **Morning Launchpad** | ✅ **Working** | Extracts closing work files; generates 3 low-friction morning startup directives in Section 9. |
 | **Late-Night Continuity Bridge** | ✅ **Working** | `--status` automatically bridges pre-midnight sprint into today's flow; `--yesterday` & `--hours`. |
 | **Retroactive AFK Deduction**| ✅ **Working** | Retroactively reassigns first 3m idle from foreground app to AFK (0 ghost work). |
 | **Atomic JSON Persistence** | ✅ **Working** | Atomic `os.replace` on temp file prevents JSON corruption. |
-| **Gaming Segregation** | ✅ **Working** | Factorio, Steam, repacks strictly isolated from deep work. |
-| **Focus Guardian Nudges** | ✅ **Working** | Windows toast alerts with educational & channel whitelisting. |
+| **Gaming Segregation** | ✅ **Working** | Factorio, Steam, repacks strictly isolated from deep work in data, prompt, and notifications. |
+| **Focus Guardian Nudges** | ✅ **Working** | Domain-boundary regex alerts with educational & channel whitelisting (no Dropbox/Box false alerts). |
 | **Inline CSS XHTML Email** | ✅ **Working** | Dark mode table layout with 100% Gmail/Outlook compatibility + plain-text part. |
 | **Single-Instance Daemon** | ✅ **Working** | PID lock file + process table filter ignoring wrapper shells. |
 | **Terminal Dashboard** | ✅ **Working** | `python main.py --status` renders ASCII bars, collapsed tabs, continuous night sprint banner. |
+| **Tray Icon Dashboard** | ✅ **Working** | Includes "View Today's Status", auto-audit schedule worker runs in background. |
 
 ---
 
@@ -135,7 +181,7 @@
 
 - [ ] **`--weekly-audit`**: Aggregate the past 7 days of `data/archive/*.json` into a weekly executive momentum report.
 - [ ] **Battery Life Optimization**: Dynamically relax tick interval from 5s to 15s when laptop unplugged (`GetSystemPowerStatus`).
-- [ ] **Tray Icon Single-Click Dashboard**: Add a "View Today's Status" menu item in `core/tray.py`.
+- [x] **Tray Icon Status**: Added a "View Today's Status" menu item in `core/tray.py`.
 - [ ] **Flow State "Do Not Disturb" Shield**: Automatically toggle Windows Focus Assist during sustained $>45$m coding blocks.
 
 ---

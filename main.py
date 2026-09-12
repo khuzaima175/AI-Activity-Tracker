@@ -102,11 +102,11 @@ def _categorize_activity(proc_name: str, title: str) -> str:
     p_lower = proc_name.lower()
     t_lower = title.lower()
 
-    if p_lower == "afk" or "sleep" in t_lower or "away from keyboard" in t_lower:
+    if p_lower in ("afk", "system") or "sleep" in t_lower or "away from keyboard" in t_lower:
         return "Offline / Rest"
     if any(k in p_lower for k in ("code", "antigravity", "pycharm", "idea", "devenv", "terminal", "pwsh", "cmd", "bash", "sublime")):
         return "Code & Engineering"
-    if any(k in p_lower for k in ("factorio", "steam", "epicgames", "game", "league", "riot", "minecraft", "cyberpunk", "valorant")) or any(k in t_lower for k in ("game", "factorio", "mortal kombat", "dodi repack", "fitgirl repack", "repack")):
+    if any(k in p_lower for k in ("factorio", "steam", "epicgames", "minecraft", "cyberpunk", "valorant", "riot", "league")) or re.search(r"\b(?:game|factorio|mortal kombat|dodi repack|fitgirl repack|game repack|gameplay|speedrun)\b", t_lower):
         return "Gaming"
     if any(k in t_lower for k in ("youtube", "netflix", "prime video", "vlc", "spotify", "twitch", "disney", "movie", "series", "netmirror")):
         return "Media & Streaming"
@@ -293,6 +293,8 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
             if proc == "AFK":
                 return "☕"
             cat = _categorize_activity(proc, title)
+            if cat == "Offline / Rest" or proc == "System" or "sleep" in title.lower():
+                return "⏸️"
             if cat == "Code & Engineering":
                 return "💻"
             if cat == "Gaming":
@@ -324,6 +326,12 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
                 print("  ─── ☀️ Today (00:00 - Present) ───")
 
         merged_today = process_blocks(timeline_blocks)
+        if hours_limit:
+            cutoff_today_m = max(0, (now_dt.hour * 60 + now_dt.minute) - hours_limit * 60)
+            merged_today = [
+                item for item in merged_today
+                if parse_time_to_minutes(item.get("end", "00:00")) >= cutoff_today_m
+            ]
         for item in merged_today[-25:]:
             print_item(item)
 
@@ -433,25 +441,24 @@ def setup_fast_shutdown_handler(sensory: SensoryEngine, storage: ActivityStorage
     except Exception:
         pass
 
-    # Windows Console Ctrl Handler (only if attached to a real console)
-    if sys.stdout is not None and hasattr(sys.stdin, "isatty") and sys.stdin.isatty():
-        try:
-            import win32api
-            def win_handler(event):
+    # Windows Console Ctrl Handler (registered whenever win32api is available to catch shutdown/logoff)
+    try:
+        import win32api
+        def win_handler(event):
+            try:
+                storage.flush()
+            except Exception:
+                pass
+            if pid_file:
                 try:
-                    storage.flush()
+                    release_pid_lock(pid_file)
                 except Exception:
                     pass
-                if pid_file:
-                    try:
-                        release_pid_lock(pid_file)
-                    except Exception:
-                        pass
-                return False
+            return False
 
-            win32api.SetConsoleCtrlHandler(win_handler, True)
-        except Exception as e:
-            pass
+        win32api.SetConsoleCtrlHandler(win_handler, True)
+    except Exception:
+        pass
 
 
 def main():
@@ -503,6 +510,9 @@ def main():
         print(f"[Day Boundary] Triggering audit for {yesterday_str}...")
         try:
             prev_data = storage.get_current_data()
+            if prev_data.get("total_tracked_seconds", 0) < 30:
+                print(f"[Day Boundary] Less than 30s of activity recorded for {yesterday_str}. Skipping audit.")
+                return
             result = auditor.audit_day_data(prev_data)
             dispatcher.dispatch(result)
         except Exception as err:
@@ -539,6 +549,17 @@ def main():
         else:
             auto_report_done_today = False
 
+    import threading
+
+    def _schedule_loop():
+        while True:
+            time.sleep(5)
+            check_scheduled_report()
+
+    # Start scheduled report daemon thread so auto-audits fire whether running headless or in tray
+    schedule_worker = threading.Thread(target=_schedule_loop, name="ScheduledReportWorker", daemon=True)
+    schedule_worker.start()
+
     # Mode A: System Tray
     if args.tray:
         try:
@@ -565,6 +586,14 @@ def main():
                 if os.name == "nt":
                     os.startfile(folder)
 
+            def view_status():
+                status_bat = Path(__file__).resolve().parent / "status.bat"
+                if os.name == "nt" and status_bat.exists():
+                    os.startfile(str(status_bat))
+                else:
+                    import subprocess
+                    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--status"])
+
             def on_tray_exit(audit_before_exit: bool):
                 sensory.stop()
                 if audit_before_exit:
@@ -579,6 +608,7 @@ def main():
                 on_run_audit=run_manual_audit,
                 on_open_logs=open_logs,
                 on_exit=on_tray_exit,
+                on_view_status=view_status,
             )
             # Blocking on main thread
             tray_app.run()
@@ -592,7 +622,6 @@ def main():
     try:
         while True:
             time.sleep(5)
-            check_scheduled_report()
     except KeyboardInterrupt:
         print("\n[Stopping] Flushing state to disk...")
         sensory.stop()

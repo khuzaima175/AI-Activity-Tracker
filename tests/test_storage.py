@@ -155,6 +155,58 @@ class TestActivityStorage(unittest.TestCase):
         self.assertEqual(fetched["date"], yesterday_str)
         self.assertEqual(fetched["total_tracked_seconds"], 7200)
 
+    def test_archive_past_day_preserves_today_active_metrics(self):
+        # 1. Record 1800s of work today
+        self.storage.record_activity("Code.exe", "today_work.py", 1800, force_flush=True)
+        today_data = self.storage.get_current_data()
+        self.assertEqual(today_data["total_tracked_seconds"], 1800)
+
+        # 2. Archive an un-audited file from yesterday
+        past_data = {
+            "date": "2026-09-10",
+            "total_tracked_seconds": 7200,
+            "afk_seconds": 600,
+            "activities": {"Code.exe": {"yesterday.py": 6600}},
+            "timeline_blocks": [],
+            "audited": False,
+        }
+        self.storage.archive_day(past_data)
+
+        # 3. Today's live tracking metrics MUST NOT be wiped!
+        current = self.storage.get_current_data()
+        self.assertEqual(current["date"], self.storage._get_today_str())
+        self.assertEqual(current["total_tracked_seconds"], 1800)
+        self.assertIn("Code.exe", current["activities"])
+
+    def test_retroactive_afk_does_not_deduct_from_system_sleep(self):
+        # Timeline block consists ONLY of a system sleep gap
+        self.storage.current_data["timeline_blocks"] = [
+            {
+                "start": "10:00",
+                "end": "11:00",
+                "process": "System",
+                "title": "System Sleep / Offline Gap",
+                "duration_seconds": 3600,
+            }
+        ]
+        reassigned = self.storage.retroactive_reassign_last_window_to_afk(180)
+        self.assertEqual(reassigned, 0)
+        self.assertEqual(self.storage.current_data["timeline_blocks"][0]["duration_seconds"], 3600)
+
+    def test_gap_logging_when_blocks_empty(self):
+        from datetime import datetime, timedelta
+        ten_mins_ago = (datetime.now() - timedelta(minutes=10)).isoformat()
+        self.storage.current_data["last_updated"] = ten_mins_ago
+        self.storage.current_data["timeline_blocks"] = []
+
+        self.storage.record_activity("Code.exe", "file.py", 5, force_flush=True)
+
+        blocks = self.storage.current_data["timeline_blocks"]
+        self.assertGreaterEqual(len(blocks), 2)
+        self.assertEqual(blocks[0]["process"], "System")
+        self.assertEqual(blocks[0]["title"], "System Sleep / Offline Gap")
+        self.assertEqual(blocks[1]["process"], "Code.exe")
+
 
 if __name__ == "__main__":
     unittest.main()

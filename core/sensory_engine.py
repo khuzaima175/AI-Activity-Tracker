@@ -40,8 +40,17 @@ def check_active_audio_playback() -> Tuple[bool, Optional[str]]:
     """Check if any application is actively rendering audio through Windows CoreAudio.
 
     Uses pycaw to inspect AudioSessionState (1 = Active).
+    Ensures COM is initialized on the calling thread (crucial for background worker threads).
     Returns (True, process_name) if audio is actively playing, else (False, None).
     """
+    need_co_uninit = False
+    try:
+        hr = ctypes.windll.ole32.CoInitialize(None)
+        if hr == 0:  # S_OK: newly initialized for this thread
+            need_co_uninit = True
+    except Exception:
+        pass
+
     try:
         try:
             from pycaw.utils import AudioUtilities  # type: ignore # Canonical modern pycaw module
@@ -54,6 +63,12 @@ def check_active_audio_playback() -> Tuple[bool, Optional[str]]:
                 return True, session.Process.name()
     except Exception:
         pass
+    finally:
+        if need_co_uninit:
+            try:
+                ctypes.windll.ole32.CoUninitialize()
+            except Exception:
+                pass
     return False, None
 
 
@@ -79,7 +94,6 @@ class SensoryEngine:
         self.last_tick_time = time.time()
         self.current_window_process = ""
         self.current_window_title = ""
-        self.current_window_duration = 0
         self._was_afk = False
 
     def get_active_window_info(self) -> Tuple[str, str]:
@@ -97,7 +111,7 @@ class SensoryEngine:
             try:
                 proc = psutil.Process(pid)
                 proc_name = proc.name()
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, psutil.Error):
                 proc_name = "Unknown"
 
             # Check privacy ignored apps
@@ -227,9 +241,16 @@ class SensoryEngine:
                     print(f"[SensoryEngine] Day boundary crossed: {yesterday_iso} -> {today_iso}")
                     if self.on_day_change:
                         try:
-                            self.on_day_change(yesterday_iso)
+                            # Run day change audit in background thread so 30-60s AI/Resend calls do not freeze sampling
+                            cb_thread = threading.Thread(
+                                target=self.on_day_change,
+                                args=(yesterday_iso,),
+                                name="DayChangeAuditThread",
+                                daemon=True,
+                            )
+                            cb_thread.start()
                         except Exception as ex:
-                            print(f"[SensoryEngine] Day change callback error: {ex}")
+                            print(f"[SensoryEngine] Day change callback dispatch error: {ex}")
 
                 if not self._paused:
                     self.tick()

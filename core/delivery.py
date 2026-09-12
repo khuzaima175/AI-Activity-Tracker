@@ -148,6 +148,17 @@ class DeliveryDispatcher:
             if len(preview_desc) > 1500:
                 preview_desc = preview_desc[:1500] + "..."
 
+            work_val = distilled.get("formatted_work_time", distilled.get("formatted_screen_time", "0m"))
+            gaming_val = distilled.get("formatted_gaming_time", "0m")
+            fields = [
+                {"name": "Focus Score", "value": f"**{result.focus_score}/10**", "inline": True},
+                {"name": "Deep Work", "value": work_val, "inline": True},
+                {"name": "AFK / Rest", "value": distilled.get("formatted_afk_time", "0m"), "inline": True},
+            ]
+            if distilled.get("gaming_seconds", 0) > 0:
+                fields.append({"name": "Gaming", "value": gaming_val, "inline": True})
+            fields.append({"name": "Top Applications", "value": top_apps, "inline": False})
+
             payload = {
                 "username": "AI Daily Auditor",
                 "avatar_url": "https://img.icons8.com/fluency/96/artificial-intelligence.png",
@@ -156,12 +167,7 @@ class DeliveryDispatcher:
                         "title": f"🎯 Executive Daily Focus Audit — {result.date}",
                         "description": preview_desc,
                         "color": color,
-                        "fields": [
-                            {"name": "Focus Score", "value": f"**{result.focus_score}/10**", "inline": True},
-                            {"name": "Active Work", "value": distilled.get("formatted_screen_time", "0m"), "inline": True},
-                            {"name": "AFK / Rest", "value": distilled.get("formatted_afk_time", "0m"), "inline": True},
-                            {"name": "Top Applications", "value": top_apps, "inline": False},
-                        ],
+                        "fields": fields,
                         "footer": {
                             "text": f"Saved locally to: {result.report_path.name}"
                         }
@@ -184,11 +190,16 @@ class DeliveryDispatcher:
 
         api_url = f"https://api.telegram.org/bot{token}/sendMessage"
 
-        # Telegram message
+        work_val = result.distilled_data.get("formatted_work_time", result.distilled_data.get("formatted_screen_time", "0m"))
+        gaming_line = ""
+        if result.distilled_data.get("gaming_seconds", 0) > 0:
+            gaming_line = f"• *Gaming Time:* {result.distilled_data.get('formatted_gaming_time')}\n"
+
         text = (
             f"🎯 *Executive Daily Audit — {result.date}*\n\n"
             f"• *Focus Score:* {result.focus_score}/10\n"
-            f"• *Screen Work Time:* {result.distilled_data.get('formatted_screen_time')}\n"
+            f"• *Productive Work:* {work_val}\n"
+            f"{gaming_line}"
             f"• *AFK / Breaks:* {result.distilled_data.get('formatted_afk_time')}\n\n"
             f"📄 Full report saved: `{result.report_path.name}`"
         )
@@ -224,6 +235,7 @@ class DeliveryDispatcher:
             (r"<code\b[^>]*>", '<code style="background-color: #0F172A; color: #F472B6 !important; padding: 2px 6px; border-radius: 4px; font-size: 12px; font-family: Consolas, monospace;">'),
             (r"<pre\b[^>]*>", '<pre style="background-color: #0F172A; color: #E2E8F0 !important; padding: 14px; border-radius: 8px; overflow-x: auto; font-size: 13px; font-family: Consolas, monospace; border: 1px solid #334155;">'),
             (r"<a\b([^>]*)>", r'<a style="color: #38BDF8 !important; text-decoration: none; font-weight: 500;" \1>'),
+            (r"<hr\b[^>]*>", '<hr style="border: 0; height: 1px; background-color: #334155; margin: 24px 0;" />'),
         ]
         styled_html = html_content
         for pattern, repl in replacements:
@@ -327,18 +339,21 @@ class DeliveryDispatcher:
 
         plain_text = result.report_markdown
 
+        email_payload = {
+            "from": from_header,
+            "to": [to_email],
+            "subject": subject,
+            "html": html_content,
+            "text": plain_text,
+        }
+        if reply_to:
+            email_payload["reply_to"] = reply_to
+
         # 1. Try official resend package
         try:
             import resend
             resend.api_key = api_key
-            resend.Emails.send({
-                "from": from_header,
-                "to": [to_email],
-                "reply_to": reply_to,
-                "subject": subject,
-                "html": html_content,
-                "text": plain_text,
-            })
+            resend.Emails.send(email_payload)
             print(f"[Delivery] Email successfully sent to {to_email} via Resend SDK!")
             return True
         except Exception as sdk_err:
@@ -352,14 +367,7 @@ class DeliveryDispatcher:
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
-                json={
-                    "from": from_header,
-                    "to": [to_email],
-                    "reply_to": reply_to,
-                    "subject": subject,
-                    "html": html_content,
-                    "text": plain_text,
-                },
+                json=email_payload,
                 timeout=15,
             )
             if resp.status_code in (200, 201):

@@ -18,7 +18,7 @@ class TestFocusGuardian(unittest.TestCase):
             focus_hours_end="18:00",
             nudge_threshold_minutes=45,
             cooldown_minutes=30,
-            distraction_keywords=["youtube", "netflix", "instagram", "reddit", "twitter"],
+            distraction_keywords=["youtube", "netflix", "instagram", "reddit", "twitter", "x.com"],
         )
         self.guardian = FocusGuardian(self.config)
 
@@ -72,6 +72,36 @@ class TestFocusGuardian(unittest.TestCase):
         )
         self.assertIsNone(
             self.guardian.identify_distraction_platform("chrome.exe", "ThePrimeagen Reacts to New JavaScript Framework - YouTube"),
+        )
+        # Tech talk should be educational, but general talk show should be flagged as distraction
+        self.assertIsNone(
+            self.guardian.identify_distraction_platform("chrome.exe", "PyCon 2026 Tech Talk on Concurrency - YouTube"),
+        )
+        self.assertEqual(
+            self.guardian.identify_distraction_platform("chrome.exe", "Late Night Talk Show Full Episode - YouTube"),
+            "YouTube",
+        )
+        # Verify x.com domain boundary check: dropbox.com, box.com, tax.com must NOT match X / Twitter
+        self.assertIsNone(
+            self.guardian.identify_distraction_platform("chrome.exe", "Dropbox - My Files - dropbox.com"),
+        )
+        self.assertIsNone(
+            self.guardian.identify_distraction_platform("chrome.exe", "Box Cloud Content Management - box.com"),
+        )
+        self.assertIsNone(
+            self.guardian.identify_distraction_platform("chrome.exe", "File Taxes Online - tax.com"),
+        )
+        self.assertIsNone(
+            self.guardian.identify_distraction_platform("Code.exe", "index.common.js"),
+        )
+        # True X / Twitter domains should match
+        self.assertEqual(
+            self.guardian.identify_distraction_platform("chrome.exe", "Home / X - https://x.com/home"),
+            "X / Twitter",
+        )
+        self.assertEqual(
+            self.guardian.identify_distraction_platform("chrome.exe", "x.com/explore"),
+            "X / Twitter",
         )
 
     @patch.object(FocusGuardian, "send_toast_nudge", return_value=True)

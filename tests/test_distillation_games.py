@@ -15,8 +15,12 @@ class TestDistillationGamesAndGaps(unittest.TestCase):
         self.assertTrue(is_game_activity("factorio.exe", "Factorio: Space Age 2.0.7"))
         self.assertTrue(is_game_activity("chrome.exe", "2339- Mortal Kombat 1: Definitive Edition DODI Repacks"))
         self.assertTrue(is_game_activity("uTorrent.exe", "Mortal Kombat 1 [DODI Repack] - Add New Torrent"))
+        self.assertTrue(is_game_activity("chrome.exe", "FitGirl Repacks - Game Repack Setup"))
         self.assertFalse(is_game_activity("Antigravity IDE.exe", "AI activity Tracker - delivery.py"))
         self.assertFalse(is_game_activity("chrome.exe", "Artificial Analysis Intelligence Index v4.3"))
+        # Standard software tools using 'repack' (git repack, rpm repack) must NOT be classified as video games
+        self.assertFalse(is_game_activity("git.exe", "git repack -a -d"))
+        self.assertFalse(is_game_activity("Code.exe", "repack_data_pipeline.py"))
 
     def test_time_parsing(self):
         self.assertEqual(parse_time_to_minutes("00:00"), 0)
@@ -29,6 +33,10 @@ class TestDistillationGamesAndGaps(unittest.TestCase):
         self.assertEqual(compute_time_gap_minutes(600, 660), 60)
         # True midnight wrap-around (23:00 / 1380m to 01:00 / 60m)
         self.assertEqual(compute_time_gap_minutes(1380, 60), 120)
+        # Overnight sleep gap (e.g. evening 19:30 [1170] to morning 07:00 [420]) -> 690m (11.5 hours)
+        self.assertEqual(compute_time_gap_minutes(1170, 420), 690)
+        # Late night to late morning (e.g. 23:00 [1380] to 08:30 [510]) -> 570m (9.5 hours)
+        self.assertEqual(compute_time_gap_minutes(1380, 510), 570)
         # Clock skew / jitter in daytime (e.g. 14:05 [845] to 14:04 [844]) -> 0 gap (NOT 1439 mins!)
         self.assertEqual(compute_time_gap_minutes(845, 844), 0)
         self.assertEqual(compute_time_gap_minutes(845, 845), 0)

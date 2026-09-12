@@ -85,11 +85,19 @@ class DailyAuditor:
         # Step 3: Call Gemini
         report_markdown = self._call_gemini_with_fallback(prompt)
 
-        # Step 4: Extract Focus Score from generated report
+        # Step 4: Extract Focus Score from generated report (supports markdown bold/italics/backticks)
         focus_score = "N/A"
-        score_match = re.search(r"Focus(?:\s*&\s*Energy)?\s*Score:\s*([0-9]+(?:\.[0-9]+)?)\s*/\s*10", report_markdown, re.IGNORECASE)
+        score_match = re.search(
+            r"Focus(?:\s*&\s*Energy)?\s*Score:\s*[*_`]*([0-9]+(?:\.[0-9]+)?)[*_`]*\s*/\s*10",
+            report_markdown,
+            re.IGNORECASE,
+        )
         if not score_match:
-            score_match = re.search(r"Score:\s*([0-9]+(?:\.[0-9]+)?)\s*/\s*10", report_markdown, re.IGNORECASE)
+            score_match = re.search(
+                r"Score:\s*[*_`]*([0-9]+(?:\.[0-9]+)?)[*_`]*\s*/\s*10",
+                report_markdown,
+                re.IGNORECASE,
+            )
         if score_match:
             focus_score = score_match.group(1)
 
@@ -101,12 +109,14 @@ class DailyAuditor:
         with open(report_path, "w", encoding="utf-8") as f:
             f.write(report_markdown)
 
-        # Step 6: Create summary text for toasts / notifications
-        screen_fmt = distilled["formatted_screen_time"]
+        # Step 6: Create summary text for toasts / notifications (clearly segregates work from gaming)
+        work_fmt = distilled.get("formatted_work_time", distilled["formatted_screen_time"])
+        gaming_fmt = distilled.get("formatted_gaming_time", "0m")
         afk_fmt = distilled["formatted_afk_time"]
+        gaming_part = f" | Gaming: {gaming_fmt}" if distilled.get("gaming_seconds", 0) > 0 else ""
         summary_text = (
             f"Daily Audit Complete for {target_date}!\n"
-            f"Focus Score: {focus_score}/10 | Work Time: {screen_fmt} | AFK: {afk_fmt}"
+            f"Focus Score: {focus_score}/10 | Work: {work_fmt}{gaming_part} | AFK: {afk_fmt}"
         )
 
         # Step 7: Archive data and reset local active state

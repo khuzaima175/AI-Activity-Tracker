@@ -140,19 +140,18 @@ class ActivityStorage:
                     if gap_seconds >= 300:
                         is_gap = True
                         blocks = self.current_data.setdefault("timeline_blocks", [])
-                        if blocks:
-                            gap_start = blocks[-1]["end"]
-                            gap_end = now.strftime("%H:%M")
-                            if gap_start != gap_end:
-                                blocks.append(
-                                    {
-                                        "start": gap_start,
-                                        "end": gap_end,
-                                        "process": "System",
-                                        "title": "System Sleep / Offline Gap",
-                                        "duration_seconds": int(gap_seconds),
-                                    }
-                                )
+                        gap_start = blocks[-1]["end"] if blocks else prev_dt.strftime("%H:%M")
+                        gap_end = now.strftime("%H:%M")
+                        if gap_start != gap_end:
+                            blocks.append(
+                                {
+                                    "start": gap_start,
+                                    "end": gap_end,
+                                    "process": "System",
+                                    "title": "System Sleep / Offline Gap",
+                                    "duration_seconds": int(gap_seconds),
+                                }
+                            )
                 except Exception:
                     pass
 
@@ -214,10 +213,10 @@ class ActivityStorage:
             if not blocks:
                 return 0
 
-            # Find the last non-AFK block to deduct from
+            # Find the last non-AFK, non-system block to deduct from
             last_work_block = None
             for b in reversed(blocks):
-                if b.get("process") != "AFK":
+                if b.get("process") not in ("AFK", "System"):
                     last_work_block = b
                     break
 
@@ -318,17 +317,19 @@ class ActivityStorage:
             except Exception as e:
                 print(f"[Storage] Error writing archive file {archive_path}: {e}")
 
-            if day_date != today_str:
-                # Concluded day (e.g. yesterday): reset local tracking state for today
-                self.current_data = self._default_schema()
-                self._dirty = True
-                self.flush()
-            else:
-                # In-progress day checkpoint (e.g. 21:00 auto-audit):
-                # Mark audited=True so we know an audit occurred, but PRESERVE tracking!
-                self.current_data["audited"] = True
-                self._dirty = True
-                self.flush()
+            # Only update self.current_data if the archived day is the active day in memory
+            if self.current_data.get("date") == day_date:
+                if day_date != today_str:
+                    # Concluded day that was active in memory: reset local tracking state for today
+                    self.current_data = self._default_schema()
+                    self._dirty = True
+                    self.flush()
+                else:
+                    # In-progress day checkpoint (e.g. 21:00 auto-audit):
+                    # Mark audited=True so we know an audit occurred, but PRESERVE tracking!
+                    self.current_data["audited"] = True
+                    self._dirty = True
+                    self.flush()
 
             return archive_path
 

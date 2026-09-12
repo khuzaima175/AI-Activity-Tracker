@@ -90,11 +90,33 @@ class TestSensoryEngine(unittest.TestCase):
             with patch("time.time", return_value=1005.0):
                 engine.tick()
 
-            # Should NOT be recorded as AFK because 300 < 1800 (audio threshold)
             mock_record.assert_called_once()
             args, kwargs = mock_record.call_args
             self.assertEqual(args[0], "notepad.exe")
             self.assertFalse(kwargs.get("is_afk", False))
+
+    def test_check_active_audio_playback_in_background_thread(self):
+        import threading
+        from core.sensory_engine import check_active_audio_playback
+
+        result_holder = {}
+        exception_holder = {}
+
+        def thread_target():
+            try:
+                is_playing, proc = check_active_audio_playback()
+                result_holder["is_playing"] = is_playing
+                result_holder["proc"] = proc
+            except Exception as e:
+                exception_holder["error"] = e
+
+        t = threading.Thread(target=thread_target)
+        t.start()
+        t.join(timeout=5.0)
+
+        self.assertNotIn("error", exception_holder, f"Raised unexpected exception: {exception_holder.get('error')}")
+        self.assertIn("is_playing", result_holder)
+        self.assertIsInstance(result_holder["is_playing"], bool)
 
 
 if __name__ == "__main__":

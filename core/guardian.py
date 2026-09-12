@@ -72,9 +72,16 @@ class FocusGuardian:
 
         target_str = f"{proc_name} {title}".lower()
 
+        import re
         for kw in self.config.distraction_keywords:
-            if kw.lower() in target_str:
-                return self.PLATFORM_NAMES.get(kw.lower(), kw.capitalize())
+            kw_l = kw.lower()
+            if kw_l == "x.com":
+                # Ensure x.com is not matched as a substring of dropbox.com, box.com, tax.com, etc.
+                if re.search(r"(?:^|[\s/@:.?#&=-])x\.com(?=$|[\s/@:.?#&=-])", target_str):
+                    return self.PLATFORM_NAMES.get(kw_l, "X / Twitter")
+            else:
+                if kw_l in target_str:
+                    return self.PLATFORM_NAMES.get(kw_l, kw.capitalize())
         return None
 
     def send_toast_nudge(self, message: str) -> bool:

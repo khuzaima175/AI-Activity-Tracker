@@ -60,6 +60,33 @@ class TestDistillation(unittest.TestCase):
         self.assertIn("=== 🚀 CLOSING WORK SESSIONS (MORNING LAUNCHPAD CONTEXT) ===", prompt)
         self.assertIn("🚀 Tomorrow Morning Launchpad", prompt)
 
+    def test_productive_work_calculation_excludes_gaming(self):
+        config = TrackerConfig(min_duration_seconds=30)
+        raw_data = {
+            "date": "2026-09-11",
+            "total_tracked_seconds": 10800,
+            "afk_seconds": 0,
+            "activities": {
+                "Code.exe": {"main.py": 3600},
+                "factorio.exe": {"Factorio: Space Age": 7200},
+            },
+            "timeline_blocks": [
+                {"start": "09:00", "end": "10:00", "process": "Code.exe", "title": "main.py", "duration_seconds": 3600},
+                {"start": "10:00", "end": "12:00", "process": "factorio.exe", "title": "Factorio: Space Age", "duration_seconds": 7200},
+            ],
+        }
+
+        distilled = distill_activity_data(raw_data, config)
+        self.assertEqual(distilled["total_screen_time_seconds"], 10800)
+        self.assertEqual(distilled["gaming_seconds"], 7200)
+        self.assertEqual(distilled["productive_work_seconds"], 3600)
+        self.assertEqual(distilled["formatted_work_time"], "1h 0m")
+        self.assertEqual(distilled["formatted_gaming_time"], "2h 0m")
+
+        prompt = build_audit_prompt(distilled)
+        self.assertIn("Dedicated Productive Work Span: 1h 0m", prompt)
+        self.assertIn("Gaming & Interactive Recreation Time: 2h 0m", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

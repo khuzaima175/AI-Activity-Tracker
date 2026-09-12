@@ -42,7 +42,7 @@ GAME_KEYWORDS = (
     "mortal kombat",
     "dodi repack",
     "fitgirl repack",
-    "repack",
+    "game repack",
     "gameplay",
     "playstation",
     "steam community",
@@ -78,18 +78,24 @@ def format_minutes_to_time(minutes: int) -> str:
 def compute_time_gap_minutes(prev_end_m: int, next_start_m: int) -> int:
     """Calculate positive minutes between two 'HH:MM' times.
 
-    Correctly handles true midnight wrap-around (e.g. 23:50 -> 00:15) while protecting
-    against clock skew, jitter, or minor overlapping blocks (e.g. 14:05 -> 14:04)
+    Correctly handles true midnight wrap-around (e.g. 23:50 -> 00:15 or 20:30 -> 08:30)
+    while protecting against clock skew, jitter, or minor overlapping blocks (e.g. 14:05 -> 14:04)
     which must NEVER be misidentified as a 23h 59m gap.
     """
     if next_start_m >= prev_end_m:
         return next_start_m - prev_end_m
 
-    # True midnight wrap-around: prev_end was late night (>= 20:00 / 1200m) and next_start is morning (<= 08:00 / 480m)
-    if prev_end_m >= 1200 and next_start_m <= 480:
-        return (1440 - prev_end_m) + next_start_m
+    # Potential midnight wrap-around
+    wrap_gap = (1440 - prev_end_m) + next_start_m
 
-    # Negative delta during daytime indicates clock jitter or overlapping interval: 0 gap
+    # Negative delta during daytime with small difference indicates clock jitter / overlap: 0 gap
+    if prev_end_m - next_start_m < 60 and prev_end_m < 1080:
+        return 0
+
+    # True overnight gap: ended in evening/night (>= 18:00 / 1080m) or resumed in morning (<= 12:00 / 720m)
+    if prev_end_m >= 1080 or next_start_m <= 720:
+        return wrap_gap
+
     return 0
 
 
@@ -268,13 +274,17 @@ def distill_activity_data(
                 break
     closing_work_sessions.reverse()
 
+    productive_work_seconds = max(0, total_screen_time - total_gaming_time)
+
     return {
         "date": target_date,
         "total_tracked_seconds": total_tracked,
         "total_screen_time_seconds": total_screen_time,
+        "productive_work_seconds": productive_work_seconds,
         "afk_seconds": afk_seconds,
         "gaming_seconds": total_gaming_time,
         "formatted_screen_time": format_duration(total_screen_time),
+        "formatted_work_time": format_duration(productive_work_seconds),
         "formatted_afk_time": format_duration(afk_seconds),
         "formatted_gaming_time": format_duration(total_gaming_time),
         "formatted_total_time": format_duration(total_tracked),
@@ -292,6 +302,7 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
     """Construct the high-density text prompt payload for Gemini."""
     date_str = distilled["date"]
     screen_time = distilled["formatted_screen_time"]
+    work_time = distilled.get("formatted_work_time", format_duration(max(0, distilled.get("total_screen_time_seconds", 0) - distilled.get("gaming_seconds", 0))))
     afk_time = distilled["formatted_afk_time"]
     total_time = distilled["formatted_total_time"]
     gaming_time = distilled.get("formatted_gaming_time", "0m")
@@ -303,6 +314,7 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
         f"=== OVERVIEW ===",
         f"- Date: {date_str}",
         f"- Total Active Screen Span Logged: {screen_time}",
+        f"- Dedicated Productive Work Span: {work_time}",
         f"- Gaming & Interactive Recreation Time: {gaming_time}",
         f"- Away From Keyboard (AFK / Screen Breaks): {afk_time}",
         "",
