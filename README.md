@@ -10,19 +10,23 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 
 - 🔕 **0% CPU Sensory Engine**: Ultra-lightweight Windows API polling every 5 seconds. Consumes virtually no battery or processing power.
 - 🔒 **100% Privacy-First & Offline Storage**: No screenshots, no video recordings, no third-party cloud analytics. Everything is stored locally in `data/temp_today.json` until the end-of-day distillation.
-- 🕒 **Exact Timestamp Tracking**: Tracks and reports exact time intervals (`[19:35 - 19:42]`) for all activities, videos, and focus blocks.
+- ⏸️ **System Sleep & Offline Gap Tracking**: Automatically detects when the machine is shut down, suspended, or asleep. Gaps $\ge 5$ minutes are cleanly logged as `[⏸️ System Sleep / Offline Gap]`, eliminating hallucinated browsing across reboots.
+- 🎮 **Dedicated Video Game Recognition & Journal**: Games (Factorio, Steam, Mortal Kombat, repacks, emulators) are automatically segregated from software engineering tasks and cataloged in a dedicated gaming journal.
+- 🕒 **Exact Timestamp Tracking**: Tracks and reports exact time intervals (`[19:35 - 19:42]`) for all activities, videos, gaming sessions, and focus blocks.
+- ⏱️ **Retroactive AFK Attribution**: Retroactively reassigns the initial 3-minute idle interval to AFK upon inactivity, completely eliminating the "ghost work" bug.
 - 🎬 **Smart Media Awareness**: Intelligently relaxes the idle threshold to 20 minutes when watching YouTube, Netflix, or media players, preventing false "Away from desk" flags while watching educational or entertainment content.
-- 🧘 **Focus Guardian & Rabbit Hole Nudge**: Proactively monitors continuous distraction time on entertainment/social media during your core focus hours (e.g. 09:00 - 18:00) and displays a friendly Windows Toast when you exceed 45 continuous minutes on YouTube/social feeds.
-- 🤖 **Executive AI Coach (Gemini 3.5 Flash Lite)**: Distills the entire day's flow into an 8-part narrative chronicle:
+- 🧘 **Focus Guardian & Anti-Nuisance Filter**: Proactively monitors continuous distraction time on entertainment/social media during your core focus hours (e.g. 09:00 - 18:00) with automatic whitelisting for programming tutorials and technical lectures.
+- 🤖 **Executive AI Coach (Gemini 3.5 Flash Lite)**: Distills the entire day's flow into a rich 9-part narrative chronicle:
   1. 🌅 Narrative Day Story
   2. 📊 Focus & Energy Score (1–10)
-  3. ⏱️ Holistic Time Split (Deep Work, Skill Acquisition, Leisure, AFK)
-  4. 🕒 Chronological Daily Routine with exact time ranges
+  3. ⏱️ Holistic Time Split (Deep Work, Gaming, Skill Acquisition, Leisure, Communication, Sleep/Offline)
+  4. 🕒 Chronological Daily Routine with exact, step-by-step phase sequence
   5. 🎬 Media & Video Journal (every YouTube video classified as Educational vs Leisure)
-  6. 💻 Projects & Code Deep Dive (files edited, terminal tasks)
-  7. 📚 Research & Concept Exploration
-  8. 🧭 Coach's Reflections (Wins, Attention Leaks, and Tomorrow's Actionable Idea)
-- 📬 **Multi-Channel Dispatch**: Delivers beautifully styled HTML emails via **Resend**, native **Windows Toast** notifications, and local Markdown logs (`daily_logs/report_YYYY-MM-DD.md`).
+  6. 🎮 Gaming & Interactive Play Deep Dive (exact timestamps and session achievements)
+  7. 💻 Software Engineering & Code Deep Dive (files edited, terminal tasks)
+  8. 📚 Research & Concept Exploration
+  9. 🧭 Coach's Reflections (Wins, Attention Leaks, and Tomorrow's Actionable Idea)
+- 📬 **Bulletproof Email Dispatch**: Renders high-compatibility XHTML tables with dynamic inline CSS, ensuring perfect readability on Gmail Desktop, Gmail Mobile, Outlook, and Apple Mail with zero invisible text.
 - 🛡️ **Next-Boot Crash Recovery**: If your PC shuts down abruptly or loses power, the tracker flushes locally in <10ms. On next boot, it automatically audits yesterday's un-audited activity, sends your report, and archives the day cleanly.
 - 🪟 **Windowless Background Daemon**: Starts invisibly on Windows boot with 0 flashing console windows via `launch_tracker.vbs`.
 
@@ -35,20 +39,22 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 │  TIER 1: The Local Sensory Engine (Runs on your PC)         │
 │  - Samples foreground active window every 5 seconds         │
 │  - Tracks keyboard/mouse idle time via Windows ctypes API   │
-│  - Detects system sleep & overnight hibernation gaps        │
+│  - Detects system sleep, shutdowns & overnight power-offs   │
+│  - Retroactive AFK deduction (0 ghost work)                 │
 │  - Smart Media Awareness (prevents false AFK on YouTube)    │
-│  - Masks sensitive keywords & ignores password managers     │
+│  - Focus Guardian distraction nudges with tutorial filter   │
 │  - Crash-safe atomic persistence to data/temp_today.json    │
 │  - Resource cost: 0% CPU | Privacy cost: 0%                 │
 └──────────────────────────────┬──────────────────────────────┘
                                │
                                ▼ End of your day (e.g. 21:00)
 ┌─────────────────────────────────────────────────────────────┐
-│  TIER 2: The Data Distillation (The Handoff)                │
+│  TIER 2: The Data Distillation Engine                       │
+│  - Identifies wall-clock gaps (>= 5m) & logs sleep pauses   │
+│  - Classifies games (Factorio, Steam, Mortal Kombat)        │
 │  - Purges momentary micro-switches (< 15s accidental clicks)│
-│  - Groups and tallies total duration per app & window title │
 │  - Compresses contiguous timeline blocks into sessions      │
-│  - Bundles into a compact, high-density structured prompt   │
+│  - Bundles into a compact, high-density 9-section prompt    │
 └──────────────────────────────┬──────────────────────────────┘
                                │
                                ▼
@@ -56,11 +62,13 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 │  TIER 3: Gemini Cognitive Synthesis (The Daily Coach)       │
 │  - Interprets your full day semantically in 1 single call   │
 │  - Primary model: gemini-3.5-flash-lite (fast & robust)     │
-│  - Evaluates Focus Score & categorizes work vs entertainment│
-│  - Catalogs every streaming video with exact timestamps     │
+│  - Evaluates Focus Score & categorizes work vs recreation   │
+│  - Catalogs media, gaming, code & research with timestamps  │
 │  - Dispatches to Email (Resend), Windows Toast, Markdown    │
 └─────────────────────────────────────────────────────────────┘
 ```
+
+> 📖 **Deep Dive Documentation**: For detailed core algorithms, gap calculations, and debugging notes, see [CORE_ARCHITECTURE_AND_FEATURES.md](CORE_ARCHITECTURE_AND_FEATURES.md).
 
 ---
 
@@ -69,18 +77,20 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 ```text
 ├── core/
 │   ├── sensory_engine.py       # Windows foreground & idle tracker (ctypes API)
-│   ├── storage.py              # Atomic JSON persistence & Next-Boot Recovery
-│   ├── distillation.py         # Noise filtering & high-density prompt builder
+│   ├── storage.py              # Atomic JSON persistence, gap logging & recovery
+│   ├── distillation.py         # Noise filtering, gaming detection & prompt builder
 │   ├── auditor.py              # Gemini AI client with automatic model fallbacks
-│   ├── delivery.py             # Multi-channel dispatcher (Resend HTML email, Toast)
+│   ├── delivery.py             # Multi-channel dispatcher (inline CSS email, Toast)
+│   ├── guardian.py             # Focus Guardian anti-distraction monitor
 │   ├── tray.py                 # Optional Windows system tray icon (pystray)
 │   └── config.py               # Strongly typed configuration loader
-├── tests/                      # Full unit and end-to-end test suite
+├── tests/                      # Full test suite (21 unit & lifecycle tests)
 ├── data/                       # Local activity database (excluded from git)
 │   ├── temp_today.json         # Active day's live metrics
+│   ├── tracker.pid             # Daemon single-instance lock file
 │   └── archive/                # Archived past days
 ├── daily_logs/                 # Generated daily Markdown reports (report_YYYY-MM-DD.md)
-├── main.py                     # Central CLI controller & daemon loop
+├── main.py                     # Central CLI controller & executive dashboard
 ├── setup_autostart.py          # Configures silent boot shortcut in shell:startup
 ├── create_desktop_shortcuts.py # Generates handy one-click desktop shortcuts
 ├── launch_tracker.vbs          # Invisible background launcher (0 console windows)
@@ -89,6 +99,7 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 ├── status.bat                  # One-click terminal status check
 ├── audit_now.bat               # One-click immediate Gemini audit & email dispatch
 ├── config.json                 # User-configurable settings
+├── CORE_ARCHITECTURE_AND_FEATURES.md # In-depth technical & implementation guide
 ├── .env.example                # Example environment variables template
 └── requirements.txt            # Python dependencies
 ```
@@ -172,35 +183,53 @@ python main.py --daemon
 ## 📊 Sample Real-Time Terminal View (`--status`)
 
 ```text
-=================================================================
-📈 SILENT AUDITOR — REAL-TIME STATUS (2026-09-11)
-=================================================================
-Total Tracked Time: 1h 34m
-Active Screen Time: 1h 24m
-AFK / Rest Time:    9m
------------------------------------------------------------------
-Application & Activity Breakdown:
-  • Antigravity IDE.exe (14m)
-      - 4m: report_2026-09-11.md
-      - 3m: temp_today.json
-      - 2m: create_desktop_shortcuts.py
-  • chrome.exe (58m)
-      - 10m: DASTAN E SOCIAL MEDIA 2020 | Comedy Sketch | Karachi Vynz
-      - 7m: A TSUNAMI in the Himalayas | How Nepal's Worst Disaster Happened?
-      - 6m: LIFE AFTER WHATSAPP | Comedy Skit | Karachi Vynz Official
-      - 6m: DASTAN E SOCIAL MEDIA 2025 - Karachi Vynz
+====================================================================
+📊 SILENT AUDITOR — REAL-TIME FOCUS STATUS (2026-09-12)
+====================================================================
+🕒 Total Span: 2h 9m   │  💻 Active: 1h 59m (92%)   │  ☕ AFK: 9m (8%)
 
------------------------------------------------------------------
-🕒 EXACT TIMELINE LOG (What you did at each time today):
------------------------------------------------------------------
-  [19:28 - 19:34] (4m) chrome.exe: A TSUNAMI in the Himalayas | Dhruv Rathee
-  [19:35 - 19:42] (7m) chrome.exe: (7) A TSUNAMI in the Himalayas | Dhruv Rathee
-  [19:42 - 19:45] (2m) ☕ Away From Desk / Rest
-  [19:45 - 19:51] (5m) chrome.exe: (7) WAAH BHAE FULL BHAE (Revenge Edition)
-  [19:51 - 19:58] (7m) chrome.exe: (7) LIFE AFTER WHATSAPP | Karachi Vynz
-  [19:58 - 20:07] (8m) chrome.exe: DASTAN E SOCIAL MEDIA 2025 - Karachi Vynz
-  [20:07 - 20:17] (10m) chrome.exe: (8) DASTAN E SOCIAL MEDIA 2020 | Karachi Vynz
-=================================================================
+--------------------------------------------------------------------
+📈 REAL-TIME TIME ALLOCATION:
+--------------------------------------------------------------------
+  [█████░░░░░░░░░░░] 31.4%  Browsing & Research     (40m)
+  [████░░░░░░░░░░░░] 25.7%  Media & Streaming       (33m)
+  [███░░░░░░░░░░░░░] 17.6%  Gaming                  (22m)
+  [██░░░░░░░░░░░░░░] 14.1%  Code & Engineering      (18m)
+  [█░░░░░░░░░░░░░░░]  7.6%  Offline / Rest          (9m)
+  [█░░░░░░░░░░░░░░░]  3.3%  Utilities & Downloads   (4m)
+
+--------------------------------------------------------------------
+📱 TOP APPLICATIONS & NOTABLE SESSIONS:
+--------------------------------------------------------------------
+
+  • chrome (1h 19m total)
+      ├─  16m: ChatGPT: Chat, Work, Create & Code with AI
+      ├─  11m: I Put GPT-6 Astra Through the Ultimate Test (Unexpected!) | YouTube
+      ├─   9m: Home - NetMirror
+      ├─   6m: Australian cricket team in England in 1948 - Wikipedia
+      ├─   4m: Sohail Afridi Reached Islamabad, Rare Scenes After The Landing...
+      └─  + 65 quick glance tabs (< 1m each, 24m total)
+
+  • factorio (16m total)
+      └─  16m: Factorio: Space Age 2.0.7
+
+  • Antigravity IDE (15m total)
+      ├─   4m: AI activity Tracker - Antigravity IDE - main.py
+      ├─   4m: AI activity Tracker - Antigravity IDE - delivery.py
+      └─  + 5 quick glance tabs (< 1m each, 3m total)
+
+--------------------------------------------------------------------
+🕒 CHRONOLOGICAL TIMELINE (Clean Flow with Exact Times):
+--------------------------------------------------------------------
+  [11:18 - 11:22] (  3m)  🌐  chrome: List of sports figures considered the greatest - Wikipedia
+  [11:22 - 11:28] (  6m)  🌐  chrome: Australian cricket team in England in 1948 - Wikipedia
+  [11:28 - 11:29] (  1m)  📺  chrome: Home - NetMirror
+  [12:33 - 12:35] (  2m)  ⚙️  fdm: Free Download Manager
+  [12:35 - 12:36] (  1m)  ⚙️  ApplicationFrameHost: Settings
+  [12:38 - 12:38] ( 20s)  🎮  chrome: pShare - Download Mortal Kombat [DODI Repack] torrent
+  [12:39 - 12:50] ( 11m)  📺  chrome: I Put GPT-6 Astra Through the Ultimate Test | YouTube
+  [12:51 - 12:52] (  1m)  💻  Antigravity IDE: AI activity Tracker - delivery.py
+====================================================================
 ```
 
 ---
