@@ -9,6 +9,7 @@ Supports:
 
 import json
 import os
+import re
 import subprocess
 import sys
 from typing import Dict, Any, Optional
@@ -203,115 +204,103 @@ class DeliveryDispatcher:
             print(f"[Delivery] Telegram error: {e}")
             return False
 
+    @staticmethod
+    def _inline_email_styles(html_content: str) -> str:
+        """Inject robust inline styles into HTML elements for 100% desktop/mobile email client compatibility."""
+        replacements = [
+            (r"<h1\b[^>]*>", '<h1 style="color: #F8FAFC !important; font-size: 22px; font-weight: 700; border-bottom: 2px solid #38BDF8; padding-bottom: 10px; margin-top: 0; margin-bottom: 18px; font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif;">'),
+            (r"<h2\b[^>]*>", '<h2 style="color: #38BDF8 !important; font-size: 17px; font-weight: 600; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-top: 28px; margin-bottom: 14px; font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif;">'),
+            (r"<h3\b[^>]*>", '<h3 style="color: #94A3B8 !important; font-size: 15px; font-weight: 600; margin-top: 20px; margin-bottom: 8px; font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif;">'),
+            (r"<p\b[^>]*>", '<p style="color: #E2E8F0 !important; font-size: 14px; line-height: 1.65; margin: 12px 0; font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif;">'),
+            (r"<table\b[^>]*>", '<table width="100%" border="0" cellspacing="0" cellpadding="0" style="width: 100% !important; border-collapse: collapse; margin: 18px 0; font-size: 13px; background-color: #162032; border: 1px solid #334155; border-radius: 6px; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif;" bgcolor="#162032">'),
+            (r"<th\b[^>]*>", '<th bgcolor="#0F172A" style="background-color: #0F172A; color: #38BDF8 !important; border: 1px solid #334155; padding: 10px 12px; font-weight: 600; text-align: left; font-size: 13px; font-family: sans-serif;">'),
+            (r"<td\b[^>]*>", '<td style="color: #E2E8F0 !important; border: 1px solid #334155; padding: 10px 12px; font-size: 13px; vertical-align: top; font-family: sans-serif;">'),
+            (r"<ul\b[^>]*>", '<ul style="color: #E2E8F0 !important; padding-left: 22px; margin: 10px 0; line-height: 1.65; font-family: sans-serif;">'),
+            (r"<ol\b[^>]*>", '<ol style="color: #E2E8F0 !important; padding-left: 22px; margin: 10px 0; line-height: 1.65; font-family: sans-serif;">'),
+            (r"<li\b[^>]*>", '<li style="color: #E2E8F0 !important; margin-bottom: 6px; font-size: 14px; line-height: 1.6; font-family: sans-serif;">'),
+            (r"<blockquote\b[^>]*>", '<blockquote style="border-left: 4px solid #38BDF8; padding: 6px 16px; margin: 14px 0; color: #94A3B8 !important; font-style: italic; background-color: rgba(56, 189, 248, 0.05); font-family: sans-serif;">'),
+            (r"<strong\b[^>]*>", '<strong style="color: #FFFFFF !important; font-weight: 600;">'),
+            (r"<em\b[^>]*>", '<em style="color: #CBD5E1 !important;">'),
+            (r"<code\b[^>]*>", '<code style="background-color: #0F172A; color: #F472B6 !important; padding: 2px 6px; border-radius: 4px; font-size: 12px; font-family: Consolas, monospace;">'),
+            (r"<pre\b[^>]*>", '<pre style="background-color: #0F172A; color: #E2E8F0 !important; padding: 14px; border-radius: 8px; overflow-x: auto; font-size: 13px; font-family: Consolas, monospace; border: 1px solid #334155;">'),
+            (r"<a\b([^>]*)>", r'<a style="color: #38BDF8 !important; text-decoration: none; font-weight: 500;" \1>'),
+        ]
+        styled_html = html_content
+        for pattern, repl in replacements:
+            styled_html = re.sub(pattern, repl, styled_html)
+        return styled_html
+
     def _render_email_html(self, markdown_text: str, date_str: str, score: str) -> str:
-        """Render a clean, modern HTML email from the Markdown report."""
+        """Render a clean, modern HTML email with bulletproof inline styles for all clients."""
         try:
             import mistune
             body_html = mistune.html(markdown_text)
         except Exception:
-            body_html = f"<pre style='white-space: pre-wrap;'>{markdown_text}</pre>"
+            body_html = f"<pre style='white-space: pre-wrap; color: #E2E8F0;'>{markdown_text}</pre>"
 
-        return f"""<!DOCTYPE html>
-<html>
+        inlined_body = self._inline_email_styles(body_html)
+
+        return f"""<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <style>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Daily Chronicle &amp; Executive Focus Audit</title>
+    <style type="text/css">
         body {{
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-            background-color: #0F172A;
-            color: #E2E8F0;
-            margin: 0;
-            padding: 24px;
+            margin: 0 !important;
+            padding: 0 !important;
+            background-color: #0F172A !important;
+            color: #E2E8F0 !important;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif !important;
         }}
-        .container {{
-            max-width: 680px;
-            margin: 0 auto;
-            background: #1E293B;
-            border-radius: 12px;
-            padding: 32px;
-            border: 1px solid #334155;
-            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+        table, td {{
+            border-collapse: collapse !important;
         }}
-        h1 {{
-            color: #F8FAFC;
-            font-size: 24px;
-            border-bottom: 2px solid #38BDF8;
-            padding-bottom: 12px;
-            margin-top: 0;
-        }}
-        h2 {{
-            color: #38BDF8;
-            font-size: 18px;
-            margin-top: 28px;
-            border-bottom: 1px solid #334155;
-            padding-bottom: 6px;
-        }}
-        h3 {{
-            color: #94A3B8;
-            font-size: 15px;
-        }}
-        table {{
-            width: 100%;
-            border-collapse: collapse;
-            margin: 18px 0;
-            font-size: 13px;
-        }}
-        th, td {{
-            border: 1px solid #334155;
-            padding: 10px 12px;
-            text-align: left;
-        }}
-        th {{
-            background-color: #0F172A;
-            color: #38BDF8;
-            font-weight: 600;
-        }}
-        tr:nth-child(even) {{
-            background-color: #243247;
-        }}
-        blockquote {{
-            border-left: 4px solid #38BDF8;
-            padding-left: 14px;
-            color: #94A3B8;
-            margin: 14px 0;
-            font-style: italic;
-        }}
-        ul, ol {{
-            padding-left: 20px;
-            line-height: 1.6;
-        }}
-        li {{
-            margin-bottom: 6px;
-        }}
-        .badge {{
-            display: inline-block;
-            background: linear-gradient(135deg, #0284C7 0%, #0EA5E9 100%);
-            color: white;
-            padding: 6px 14px;
-            border-radius: 20px;
-            font-weight: bold;
-            font-size: 13px;
-            margin-bottom: 20px;
-        }}
-        .footer {{
-            margin-top: 36px;
-            padding-top: 16px;
-            border-top: 1px solid #334155;
-            font-size: 12px;
-            color: #64748B;
-            text-align: center;
+        .dark-card {{
+            background-color: #1E293B !important;
         }}
     </style>
 </head>
-<body>
-    <div class="container">
-        <div class="badge">🎯 Focus & Energy Score: {score}/10</div>
-        {body_html}
-        <div class="footer">
-            Sent automatically by The Silent AI Daily Auditor & Life Chronicle • {date_str}
-        </div>
-    </div>
+<body style="margin: 0; padding: 0; background-color: #0F172A; color: #E2E8F0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" bgcolor="#0F172A">
+    <!-- Outer Full-Width Wrapper -->
+    <table border="0" cellpadding="0" cellspacing="0" width="100%" style="table-layout: fixed; background-color: #0F172A; margin: 0; padding: 24px 0;" bgcolor="#0F172A">
+        <tr>
+            <td align="center" style="padding: 0 16px; background-color: #0F172A;" bgcolor="#0F172A">
+                <!-- Main Container Card -->
+                <table border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 680px; width: 100%; background-color: #1E293B; border: 1px solid #334155; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.3);" bgcolor="#1E293B">
+                    <tr>
+                        <td style="padding: 32px 28px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #E2E8F0; font-size: 14px; line-height: 1.6;">
+                            
+                            <!-- Focus & Energy Score Badge -->
+                            <div style="margin-bottom: 22px;">
+                                <table border="0" cellpadding="0" cellspacing="0">
+                                    <tr>
+                                        <td style="background-color: #0284C7; border-radius: 20px; padding: 6px 18px; font-size: 13px; font-weight: bold; color: #FFFFFF; font-family: sans-serif; letter-spacing: 0.3px;" bgcolor="#0284C7">
+                                            🎯 Focus &amp; Energy Score: {score}/10
+                                        </td>
+                                    </tr>
+                                </table>
+                            </div>
+
+                            <!-- Inlined Report Body Content -->
+                            {inlined_body}
+
+                            <!-- Footer -->
+                            <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-top: 36px; border-top: 1px solid #334155; padding-top: 18px;">
+                                <tr>
+                                    <td align="center" style="font-size: 12px; color: #94A3B8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                                        Sent automatically by The Silent AI Daily Auditor &amp; Life Chronicle • {date_str}
+                                    </td>
+                                </tr>
+                            </table>
+
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
 </body>
 </html>"""
 
