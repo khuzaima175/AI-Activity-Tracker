@@ -87,12 +87,24 @@
   - Added `--hours <N>` flag to inspect the last $N$ hours spanning midnight.
 - **Files Modified**: [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [tests/test_storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_storage.py).
 
+#### 9. Custom Title Aliasing & Ignored Titles (`custom_title_masks` & `ignored_titles`)
+- **Goal/Problem**: Allow user to mask sensitive websites (e.g. repacks, torrents, private domains) with custom aliases (e.g. `"Doing Something Strange"`) so they are tracked without exposing actual URLs or torrent titles to Gemini, or completely ignored via `ignored_titles`.
+- **How It Was Solved**:
+  - Added `ignored_titles` and `custom_title_masks` to `PrivacyConfig` in [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py).
+  - Updated `SensoryEngine.get_active_window_info()` in [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py) to check `ignored_titles` and substitute `custom_title_masks`.
+  - Pre-configured [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json) mapping `fitgirl`, `dodi-repack`, `uhdmovies`, `1337x` to `"Doing Something Strange"`.
+  - Added comprehensive test in [tests/test_sensory.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_sensory.py).
+- **Files Modified**: [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [tests/test_sensory.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_sensory.py).
+
 ---
 
-## 📊 Verification & What Works
+## 🔍 Verification & What Works Table
 
-| Component / Feature | Current Status | Verification Details |
-| :--- | :---: | :--- |
+| Subsystem / Feature | Status | Verification Summary |
+| :--- | :--- | :--- |
+| **Custom Title Aliasing** | ✅ **Working** | Substrings (fitgirl, 1337x, etc.) replaced with custom alias (`"Doing Something Strange"`) before DB & Gemini. |
+| **Ignored Titles / Sites** | ✅ **Working** | Substrings in `ignored_titles` drop sampling ticks immediately (0s recorded, 0 sent). |
+| **CoreAudio Playback Detection** | ✅ **Working** | `pycaw` detects active sessions; relaxes idle threshold to 1800s during video/meetings. |
 | **Automated Test Suite** | ✅ **100% PASS** | **28/28 tests passing in ~0.15s** (`python -m unittest discover -s tests -p "test_*.py"`). |
 | **Win32 Sensory Engine** | ✅ **Working** | Low-overhead 5s polling via `GetForegroundWindow` and `GetLastInputInfo`. |
 | **Audio Playback Detection** | ✅ **Working** | CoreAudio state check via `pycaw`; relaxes idle limit to 30m during background playback. |

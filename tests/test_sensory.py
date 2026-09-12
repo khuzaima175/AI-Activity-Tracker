@@ -31,6 +31,39 @@ class TestSensoryEngine(unittest.TestCase):
                 break
         self.assertEqual(masked, "[Protected Bank Content]")
 
+    def test_custom_title_masks_and_ignored_titles(self):
+        from unittest.mock import patch
+        config = load_config()
+        config.privacy.ignored_titles = ["secret-project"]
+        config.privacy.custom_title_masks = {
+            "fitgirl": "Doing Something Strange",
+            "1337x": "Doing Something Strange",
+        }
+        storage = ActivityStorage(config.storage)
+        engine = SensoryEngine(config, storage)
+
+        with patch("win32gui.GetForegroundWindow", return_value=1234), \
+             patch("win32process.GetWindowThreadProcessId", return_value=(0, 5678)), \
+             patch("psutil.Process") as mock_proc:
+            mock_proc.return_value.name.return_value = "chrome.exe"
+
+            # 1. Test custom mask for fitgirl
+            with patch("win32gui.GetWindowText", return_value="FitGirl Repacks - The Last of Us - Google Chrome"):
+                proc, title = engine.get_active_window_info()
+                self.assertEqual(proc, "chrome.exe")
+                self.assertEqual(title, "Doing Something Strange")
+
+            # 2. Test custom mask for 1337x
+            with patch("win32gui.GetWindowText", return_value="1337x - Download Torrents - Brave"):
+                proc, title = engine.get_active_window_info()
+                self.assertEqual(proc, "chrome.exe")
+                self.assertEqual(title, "Doing Something Strange")
+
+            # 3. Test ignored title
+            with patch("win32gui.GetWindowText", return_value="secret-project-docs - Edge"):
+                proc, title = engine.get_active_window_info()
+                self.assertEqual(title, "[Ignored Application]")
+
     def test_check_active_audio_playback_returns_tuple(self):
         from core.sensory_engine import check_active_audio_playback
         is_playing, proc = check_active_audio_playback()

@@ -15,6 +15,7 @@
       "ShellExperienceHost.exe",
       "Taskmgr.exe"
     ],
+    "ignored_titles": [],
     "mask_titles": [
       "Bank",
       "PayPal",
@@ -23,7 +24,13 @@
       "1Password",
       "Bitwarden",
       "KeePass"
-    ]
+    ],
+    "custom_title_masks": {
+      "fitgirl": "Doing Something Strange",
+      "dodi-repack": "Doing Something Strange",
+      "uhdmovies": "Doing Something Strange",
+      "1337x": "Doing Something Strange"
+    }
   },
   "storage": {
     "temp_file_path": "./data/temp_today.json",

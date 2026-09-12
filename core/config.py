@@ -35,6 +35,7 @@ class PrivacyConfig:
             "Taskmgr.exe",
         ]
     )
+    ignored_titles: List[str] = field(default_factory=list)
     mask_titles: List[str] = field(
         default_factory=lambda: [
             "Bank",
@@ -46,6 +47,7 @@ class PrivacyConfig:
             "KeePass",
         ]
     )
+    custom_title_masks: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -173,7 +175,9 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
     privacy_raw = raw_data.get("privacy", {})
     privacy = PrivacyConfig(
         ignored_apps=[str(app).lower() for app in privacy_raw.get("ignored_apps", [])],
+        ignored_titles=[str(title).lower() for title in privacy_raw.get("ignored_titles", [])],
         mask_titles=privacy_raw.get("mask_titles", []),
+        custom_title_masks=privacy_raw.get("custom_title_masks", {}),
     )
 
     storage_raw = raw_data.get("storage", {})

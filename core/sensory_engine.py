@@ -44,7 +44,7 @@ def check_active_audio_playback() -> Tuple[bool, Optional[str]]:
     """
     try:
         try:
-            from pycaw.utils import AudioUtilities  # Canonical modern pycaw module
+            from pycaw.utils import AudioUtilities  # type: ignore # Canonical modern pycaw module
         except ImportError:
             from pycaw.pycaw import AudioUtilities  # type: ignore
 
@@ -104,7 +104,20 @@ class SensoryEngine:
             if proc_name.lower() in self.config.privacy.ignored_apps:
                 return proc_name, "[Ignored Application]"
 
-            # Check title masking
+            raw_lower = (raw_title or "").lower()
+
+            # Check privacy ignored titles/websites (completely dropped from tracking)
+            for ignored in getattr(self.config.privacy, "ignored_titles", []):
+                if ignored.lower() in raw_lower:
+                    return proc_name, "[Ignored Application]"
+
+            # Check custom title masks / alias substitutions (e.g. repack/torrent sites -> "Doing Something Strange")
+            custom_masks = getattr(self.config.privacy, "custom_title_masks", {})
+            for pattern, alias in custom_masks.items():
+                if pattern.lower() in raw_lower:
+                    return proc_name, alias
+
+            # Check standard title masking
             masked_title = raw_title or "Untitled Window"
             for mask_word in self.config.privacy.mask_titles:
                 if mask_word.lower() in masked_title.lower():
