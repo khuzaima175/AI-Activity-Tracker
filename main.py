@@ -14,6 +14,7 @@ import argparse
 from datetime import datetime, date
 import os
 from pathlib import Path
+import re
 import signal
 import sys
 import time
@@ -61,8 +62,71 @@ def handle_previous_day_recovery(config: AppConfig, storage: ActivityStorage, au
             print(f"[Recovery] Error auditing previous day data: {e}")
 
 
+def _clean_window_title(title: str, proc_name: str) -> str:
+    """Scrub notification badges, repetitive browser suffixes, and visual noise from window titles."""
+    if not title:
+        return "Untitled"
+
+    cleaned = title.strip()
+    # Strip notification counters: (20), (13), [3], etc.
+    cleaned = re.sub(r"^\s*[\(\[]\d+[\)\]]\s*", "", cleaned)
+
+    # Strip common browser and editor suffixes
+    suffixes = [
+        " - Google Chrome",
+        " - Chromium",
+        " - Brave",
+        " — Mozilla Firefox",
+        " - Mozilla Firefox",
+        " - Microsoft Edge",
+        " — Visual Studio Code",
+        " - Visual Studio Code",
+        " - Antigravity IDE",
+        " — Antigravity IDE",
+        " - Notepad",
+    ]
+    for s in suffixes:
+        if cleaned.endswith(s):
+            cleaned = cleaned[: -len(s)].strip()
+            break
+
+    # Clean up YouTube titles: "Video Title - YouTube" -> "Video Title | YouTube"
+    if " - YouTube" in cleaned:
+        cleaned = cleaned.replace(" - YouTube", " | YouTube")
+
+    return cleaned or title
+
+
+def _categorize_activity(proc_name: str, title: str) -> str:
+    """Classify app/window into high-level categories for executive split."""
+    p_lower = proc_name.lower()
+    t_lower = title.lower()
+
+    if p_lower == "afk" or "sleep" in t_lower or "away from keyboard" in t_lower:
+        return "Offline / Rest"
+    if any(k in p_lower for k in ("code", "antigravity", "pycharm", "idea", "devenv", "terminal", "pwsh", "cmd", "bash", "sublime")):
+        return "Code & Engineering"
+    if any(k in p_lower for k in ("factorio", "steam", "epicgames", "game", "league", "riot", "minecraft", "cyberpunk", "valorant")) or "game" in t_lower:
+        return "Gaming"
+    if any(k in t_lower for k in ("youtube", "netflix", "prime video", "vlc", "spotify", "twitch", "disney", "movie", "series", "netmirror")):
+        return "Media & Streaming"
+    if any(k in p_lower for k in ("fdm", "utorrent", "torrent", "taskmgr", "settings", "applicationframehost", "explorer")):
+        return "Utilities & Downloads"
+    if any(k in p_lower for k in ("chrome", "firefox", "edge", "brave", "opera", "safari")):
+        return "Browsing & Research"
+
+    return "Other / Apps"
+
+
+def _render_ascii_bar(pct: float, width: int = 16) -> str:
+    """Generate a clean ASCII progress bar."""
+    filled = int(round((pct / 100.0) * width))
+    filled = max(0, min(width, filled))
+    return "█" * filled + "░" * (width - filled)
+
+
 def print_status(storage: ActivityStorage):
-    """Print current day's tracked metrics and exact chronological timeline."""
+    """Print an executive, highly readable real-time focus dashboard and timeline."""
     data = storage.get_current_data()
     from core.distillation import format_duration
 
@@ -70,75 +134,159 @@ def print_status(storage: ActivityStorage):
     total_sec = data.get("total_tracked_seconds", 0)
     afk_sec = data.get("afk_seconds", 0)
     work_sec = max(0, total_sec - afk_sec)
+    work_pct = int(round((work_sec / total_sec) * 100)) if total_sec > 0 else 0
+    afk_pct = int(round((afk_sec / total_sec) * 100)) if total_sec > 0 else 0
     activities = data.get("activities", {})
 
-    print("\n" + "=" * 65)
-    print(f"📈 SILENT AUDITOR — REAL-TIME STATUS ({today_str})")
-    print("=" * 65)
-    print(f"Total Tracked Time: {format_duration(total_sec)}")
-    print(f"Active Screen Time: {format_duration(work_sec)}")
-    print(f"AFK / Rest Time:    {format_duration(afk_sec)}")
-    print("-" * 65)
-    print("Application & Activity Breakdown:")
+    print("\n" + "=" * 68)
+    print(f"📊 SILENT AUDITOR — REAL-TIME FOCUS STATUS ({today_str})")
+    print("=" * 68)
+    print(f"🕒 Total Span: {format_duration(total_sec)}   │  💻 Active: {format_duration(work_sec)} ({work_pct}%)   │  ☕ AFK: {format_duration(afk_sec)} ({afk_pct}%)")
+
+    # 1. Real-Time Category Allocation Breakdown
+    category_totals = {}
+    for app, titles in activities.items():
+        for t, dur in titles.items():
+            cat = _categorize_activity(app, t)
+            category_totals[cat] = category_totals.get(cat, 0) + dur
+
+    if afk_sec > 0:
+        category_totals["Offline / Rest"] = afk_sec
+
+    if total_sec > 0 and category_totals:
+        print("\n" + "-" * 68)
+        print("📈 REAL-TIME TIME ALLOCATION:")
+        print("-" * 68)
+        sorted_cats = sorted(category_totals.items(), key=lambda x: x[1], reverse=True)
+        for cat, dur in sorted_cats:
+            if dur < 30:
+                continue
+            cat_pct = (dur / total_sec) * 100.0
+            bar = _render_ascii_bar(cat_pct, width=16)
+            print(f"  [{bar}] {cat_pct:4.1f}%  {cat:<23} ({format_duration(dur)})")
+
+    # 2. Top Applications & Notable Activities (Collapsed Noise)
+    print("\n" + "-" * 68)
+    print("📱 TOP APPLICATIONS & NOTABLE SESSIONS:")
+    print("-" * 68)
 
     if not activities:
         print("  (No activity logged yet today)")
     else:
-        for app, titles in sorted(activities.items()):
-            if app == "AFK":
-                continue
-            app_total = sum(titles.values())
-            print(f"\n  • {app} ({format_duration(app_total)})")
-            # List all activities (no hiding earlier ones)
-            for title, dur in sorted(titles.items(), key=lambda x: x[1], reverse=True):
-                if dur >= 5:  # filter momentary 1-3s accidental switches
-                    clean_t = title if len(title) <= 85 else title[:82] + "..."
-                    print(f"      - {format_duration(dur)}: {clean_t}")
+        app_totals = {app: sum(titles.values()) for app, titles in activities.items() if app != "AFK"}
+        sorted_apps = sorted(app_totals.items(), key=lambda x: x[1], reverse=True)
 
-    # Exact Chronological Timeline with Start & End Times
+        for app, app_total in sorted_apps:
+            if app_total < 15:
+                continue
+            titles = activities[app]
+
+            # Group titles by clean name
+            clean_groups = {}
+            for raw_t, dur in titles.items():
+                ct = _clean_window_title(raw_t, app)
+                clean_groups[ct] = clean_groups.get(ct, 0) + dur
+
+            sorted_titles = sorted(clean_groups.items(), key=lambda x: x[1], reverse=True)
+
+            # Separate primary items (>= 60s) from minor quick-glance tabs
+            primary_items = [item for item in sorted_titles if item[1] >= 60]
+            minor_items = [item for item in sorted_titles if item[1] < 60]
+
+            if not primary_items and sorted_titles:
+                primary_items = sorted_titles[:3]
+                minor_items = sorted_titles[3:]
+
+            if len(primary_items) > 7:
+                minor_items = primary_items[7:] + minor_items
+                primary_items = primary_items[:7]
+
+            app_display_name = app[:-4] if app.lower().endswith(".exe") else app
+            print(f"\n  • {app_display_name} ({format_duration(app_total)} total)")
+
+            has_minor = len(minor_items) > 0
+            for idx, (ct, dur) in enumerate(primary_items):
+                is_last = (idx == len(primary_items) - 1) and not has_minor
+                prefix = "      └─" if is_last else "      ├─"
+                clean_t_display = ct if len(ct) <= 72 else ct[:69] + "..."
+                print(f"{prefix} {format_duration(dur):>4}: {clean_t_display}")
+
+            if has_minor:
+                minor_sec = sum(item[1] for item in minor_items)
+                count = len(minor_items)
+                print(f"      └─  + {count} quick glance tab{'s' if count > 1 else ''} (< 1m each, {format_duration(minor_sec)} total)")
+
+    # 3. Clean Chronological Timeline (Smart Compaction)
     timeline_blocks = data.get("timeline_blocks", [])
     if timeline_blocks:
-        print("\n" + "-" * 65)
-        print("🕒 EXACT TIMELINE LOG (What you did at each time today):")
-        print("-" * 65)
+        print("\n" + "-" * 68)
+        print("🕒 CHRONOLOGICAL TIMELINE (Clean Flow with Exact Times):")
+        print("-" * 68)
 
-        # Merge contiguous blocks for clean reading
         merged_timeline = []
         current = None
+
         for b in timeline_blocks:
             dur = b.get("duration_seconds", 0)
-            if dur < 10 and b.get("process") != "AFK":
-                continue
             proc = b.get("process", "Unknown")
-            title = b.get("title", "")
+            raw_title = b.get("title", "")
+            clean_t = _clean_window_title(raw_title, proc)
             start_t = b.get("start", "")
             end_t = b.get("end", "")
 
-            if current and current["process"] == proc and (current["title"] == title or proc == "AFK"):
+            # Filter momentary noise below 15s unless AFK
+            if dur < 15 and proc != "AFK":
+                continue
+
+            if (
+                current
+                and current["process"] == proc
+                and (current["clean_title"] == clean_t or proc == "AFK")
+            ):
                 current["end"] = end_t
                 current["duration"] += dur
             else:
-                if current and current["duration"] >= 15:
+                if current and current["duration"] >= 20:
                     merged_timeline.append(current)
                 current = {
                     "start": start_t,
                     "end": end_t,
                     "process": proc,
-                    "title": title,
+                    "clean_title": clean_t,
                     "duration": dur,
                 }
-        if current and current["duration"] >= 15:
+
+        if current and current["duration"] >= 20:
             merged_timeline.append(current)
 
-        for item in merged_timeline[-30:]:  # Display up to 30 most recent timeline entries
-            dur_f = format_duration(item["duration"])
-            clean_item_t = item["title"] if len(item["title"]) <= 70 else item["title"][:67] + "..."
-            if item["process"] == "AFK":
-                print(f"  [{item['start']} - {item['end']}] ({dur_f}) ☕ Away From Desk / Rest")
-            else:
-                print(f"  [{item['start']} - {item['end']}] ({dur_f}) {item['process']}: {clean_item_t}")
+        def get_badge(proc: str, title: str) -> str:
+            if proc == "AFK":
+                return "☕"
+            cat = _categorize_activity(proc, title)
+            if cat == "Code & Engineering":
+                return "💻"
+            if cat == "Gaming":
+                return "🎮"
+            if cat == "Media & Streaming":
+                return "📺"
+            if cat == "Utilities & Downloads":
+                return "⚙️"
+            if "Protected" in title:
+                return "🔒"
+            return "🌐"
 
-    print("=" * 65 + "\n")
+        for item in merged_timeline[-25:]:
+            dur_f = format_duration(item["duration"])
+            badge = get_badge(item["process"], item["clean_title"])
+            clean_title_display = item["clean_title"] if len(item["clean_title"]) <= 65 else item["clean_title"][:62] + "..."
+
+            if item["process"] == "AFK":
+                print(f"  [{item['start']} - {item['end']}] ({dur_f:>4})  {badge}  Away From Desk / Rest Break")
+            else:
+                proc_label = item["process"][:-4] if item["process"].lower().endswith(".exe") else item["process"]
+                print(f"  [{item['start']} - {item['end']}] ({dur_f:>4})  {badge}  {proc_label}: {clean_title_display}")
+
+    print("=" * 68 + "\n")
 
 
 def test_delivery(config: AppConfig, dispatcher: DeliveryDispatcher):
