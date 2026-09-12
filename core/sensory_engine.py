@@ -43,7 +43,11 @@ def check_active_audio_playback() -> Tuple[bool, Optional[str]]:
     Returns (True, process_name) if audio is actively playing, else (False, None).
     """
     try:
-        from pycaw.pycaw import AudioUtilities
+        try:
+            from pycaw.utils import AudioUtilities  # Canonical modern pycaw module
+        except ImportError:
+            from pycaw.pycaw import AudioUtilities  # type: ignore
+
         sessions = AudioUtilities.GetAllSessions()
         for session in sessions:
             if session.State == 1 and session.Process:
