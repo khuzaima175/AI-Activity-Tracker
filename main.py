@@ -548,13 +548,29 @@ def main():
 
     try:
         while True:
-            time.sleep(15)
+            time.sleep(5)
             check_scheduled_report()
     except KeyboardInterrupt:
         print("\n[Stopping] Flushing state to disk...")
         sensory.stop()
         print("[Stopped] Goodnight!")
+    except Exception as e:
+        import traceback
+        crash_log = config.storage.temp_file_path.parent / "daemon_crash.log"
+        with open(crash_log, "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.now()}] Daemon loop crash: {e}\n{traceback.format_exc()}\n")
+        sensory.stop()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as ex:
+        import traceback
+        from pathlib import Path
+        crash_log = Path(__file__).resolve().parent / "data" / "daemon_crash.log"
+        try:
+            with open(crash_log, "a", encoding="utf-8") as f:
+                f.write(f"[{datetime.now()}] Top-level main() crash: {ex}\n{traceback.format_exc()}\n")
+        except Exception:
+            pass
