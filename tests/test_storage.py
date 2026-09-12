@@ -97,6 +97,44 @@ class TestActivityStorage(unittest.TestCase):
         self.assertEqual(data["activities"]["Code.exe"]["editor.py"], 120)
         self.assertEqual(data["activities"]["AFK"]["Away From Keyboard / Idle"], 180)
 
+    def test_midnight_rollover_auto_archiving(self):
+        # Simulate current_data belonging to yesterday
+        self.storage.current_data["date"] = "2026-09-10"
+        self.storage.current_data["total_tracked_seconds"] = 3600
+        self.storage.current_data["activities"] = {"Code.exe": {"main.py": 3600}}
+
+        # Now simulate record_activity happening today (2026-09-13 or current date)
+        self.storage.record_activity("Code.exe", "new_day.py", 100, force_flush=True)
+
+        # Yesterday's data must be safely archived in archive_folder
+        old_archive = self.config.archive_folder / "activity_2026-09-10.json"
+        self.assertTrue(old_archive.exists())
+
+        # Today's data should now be recording new_day.py without getting dropped
+        today_data = self.storage.get_current_data()
+        self.assertNotEqual(today_data["date"], "2026-09-10")
+        self.assertEqual(today_data["total_tracked_seconds"], 100)
+        self.assertIn("Code.exe", today_data["activities"])
+        self.assertEqual(today_data["activities"]["Code.exe"]["new_day.py"], 100)
+
+    def test_safety_pre_archive_backup_on_unaudited_detection(self):
+        old_data = {
+            "date": "2026-09-10",
+            "total_tracked_seconds": 18000,
+            "afk_seconds": 2000,
+            "activities": {"factorio.exe": {"Factorio": 18000}},
+            "timeline_blocks": [],
+            "audited": False,
+        }
+        with open(self.config.temp_file_path, "w", encoding="utf-8") as f:
+            json.dump(old_data, f)
+
+        res = self.storage.check_for_unaudited_previous_day()
+        self.assertIsNotNone(res)
+        # Raw backup must exist in archive folder
+        raw_backup = self.config.archive_folder / "activity_2026-09-10_raw.json"
+        self.assertTrue(raw_backup.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

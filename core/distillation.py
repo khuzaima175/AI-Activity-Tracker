@@ -75,6 +75,24 @@ def format_minutes_to_time(minutes: int) -> str:
     return f"{m // 60:02d}:{m % 60:02d}"
 
 
+def compute_time_gap_minutes(prev_end_m: int, next_start_m: int) -> int:
+    """Calculate positive minutes between two 'HH:MM' times.
+
+    Correctly handles true midnight wrap-around (e.g. 23:50 -> 00:15) while protecting
+    against clock skew, jitter, or minor overlapping blocks (e.g. 14:05 -> 14:04)
+    which must NEVER be misidentified as a 23h 59m gap.
+    """
+    if next_start_m >= prev_end_m:
+        return next_start_m - prev_end_m
+
+    # True midnight wrap-around: prev_end was late night (>= 20:00 / 1200m) and next_start is morning (<= 08:00 / 480m)
+    if prev_end_m >= 1200 and next_start_m <= 480:
+        return (1440 - prev_end_m) + next_start_m
+
+    # Negative delta during daytime indicates clock jitter or overlapping interval: 0 gap
+    return 0
+
+
 def format_duration(seconds: int) -> str:
     """Format seconds into human-readable hours and minutes string."""
     if seconds < 60:
@@ -152,7 +170,7 @@ def distill_activity_data(
         if proc == "AFK" and start_t and end_t:
             s_min = parse_time_to_minutes(start_t)
             e_min = parse_time_to_minutes(end_t)
-            span_m = e_min - s_min if e_min >= s_min else (1440 - s_min + e_min)
+            span_m = compute_time_gap_minutes(s_min, e_min)
             if span_m >= 15 and dur < (span_m * 60 - 300):
                 # Flush existing session
                 if current_session:
@@ -187,7 +205,7 @@ def distill_activity_data(
         if current_session and start_t:
             cur_end_m = parse_time_to_minutes(current_session["end"])
             next_start_m = parse_time_to_minutes(start_t)
-            gap_m = next_start_m - cur_end_m if next_start_m >= cur_end_m else (1440 - cur_end_m + next_start_m)
+            gap_m = compute_time_gap_minutes(cur_end_m, next_start_m)
             if gap_m >= 5:
                 # Flush previous session
                 if current_session["duration"] >= min_dur or current_session.get("is_game") or current_session["process"] == "AFK":

@@ -55,10 +55,14 @@ class FocusGuardian:
         self.current_platform: str = "Entertainment"
 
     def is_educational_content(self, title: str) -> bool:
-        """Check if window title matches educational or learning keywords."""
+        """Check if window title matches educational learning keywords or whitelisted tech creators."""
         title_lower = title.lower()
         edu_keywords = getattr(self.config, "educational_keywords", [])
-        return any(kw.lower() in title_lower for kw in edu_keywords)
+        if any(kw.lower() in title_lower for kw in edu_keywords):
+            return True
+
+        whitelisted = getattr(self.config, "whitelisted_channels", [])
+        return any(creator.lower() in title_lower for creator in whitelisted)
 
     def identify_distraction_platform(self, proc_name: str, title: str) -> Optional[str]:
         """Check if current active window matches any distraction keyword and return friendly name."""

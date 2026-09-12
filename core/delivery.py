@@ -325,6 +325,8 @@ class DeliveryDispatcher:
         else:
             from_header = f"{user_display} <onboarding@resend.dev>"
 
+        plain_text = result.report_markdown
+
         # 1. Try official resend package
         try:
             import resend
@@ -335,6 +337,7 @@ class DeliveryDispatcher:
                 "reply_to": reply_to,
                 "subject": subject,
                 "html": html_content,
+                "text": plain_text,
             })
             print(f"[Delivery] Email successfully sent to {to_email} via Resend SDK!")
             return True
@@ -355,6 +358,7 @@ class DeliveryDispatcher:
                     "reply_to": reply_to,
                     "subject": subject,
                     "html": html_content,
+                    "text": plain_text,
                 },
                 timeout=15,
             )

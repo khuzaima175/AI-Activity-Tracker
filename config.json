@@ -83,6 +83,19 @@
       "explained",
       "deep dive",
       "walkthrough"
+    ],
+    "whitelisted_channels": [
+      "theprimeagen",
+      "fireship",
+      "andrej karpathy",
+      "3blue1brown",
+      "lex fridman",
+      "computerphile",
+      "freecodecamp",
+      "mit opencourseware",
+      "sentdex",
+      "networkchuck",
+      "veritasium"
     ]
   }
 }

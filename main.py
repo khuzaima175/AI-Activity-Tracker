@@ -59,7 +59,7 @@ def handle_previous_day_recovery(config: AppConfig, storage: ActivityStorage, au
             dispatcher.dispatch(result)
             print(f"[Recovery] Successfully audited and archived {p_date}!")
         except Exception as e:
-            print(f"[Recovery] Error auditing previous day data: {e}")
+            print(f"[Recovery] Error auditing previous day data: {e}. Raw activity remains safely preserved in data/archive/.")
 
 
 def _clean_window_title(title: str, proc_name: str) -> str:

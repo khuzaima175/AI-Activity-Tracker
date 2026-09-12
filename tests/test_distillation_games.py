@@ -6,6 +6,7 @@ from core.distillation import (
     build_audit_prompt,
     is_game_activity,
     parse_time_to_minutes,
+    compute_time_gap_minutes,
 )
 
 
@@ -22,6 +23,36 @@ class TestDistillationGamesAndGaps(unittest.TestCase):
         self.assertEqual(parse_time_to_minutes("01:30"), 90)
         self.assertEqual(parse_time_to_minutes("11:29"), 689)
         self.assertEqual(parse_time_to_minutes("12:31"), 751)
+
+    def test_compute_time_gap_minutes(self):
+        # Normal positive gap
+        self.assertEqual(compute_time_gap_minutes(600, 660), 60)
+        # True midnight wrap-around (23:00 / 1380m to 01:00 / 60m)
+        self.assertEqual(compute_time_gap_minutes(1380, 60), 120)
+        # Clock skew / jitter in daytime (e.g. 14:05 [845] to 14:04 [844]) -> 0 gap (NOT 1439 mins!)
+        self.assertEqual(compute_time_gap_minutes(845, 844), 0)
+        self.assertEqual(compute_time_gap_minutes(845, 845), 0)
+
+    def test_clock_skew_no_false_24h_gap(self):
+        cfg = TrackerConfig(min_duration_seconds=30)
+        mock_data = {
+            "date": "2026-09-12",
+            "total_tracked_seconds": 600,
+            "afk_seconds": 0,
+            "activities": {
+                "Code.exe": {"file1.py": 300},
+                "chrome.exe": {"docs": 300},
+            },
+            "timeline_blocks": [
+                {"start": "14:00", "end": "14:05", "process": "Code.exe", "title": "file1.py", "duration_seconds": 300},
+                {"start": "14:04", "end": "14:09", "process": "chrome.exe", "title": "docs", "duration_seconds": 300},
+            ],
+        }
+        distilled = distill_activity_data(mock_data, cfg)
+        timeline = distilled["timeline"]
+        # There should NOT be any 24h gap inserted between Code.exe and chrome.exe
+        gap_blocks = [b for b in timeline if b.get("is_gap")]
+        self.assertEqual(len(gap_blocks), 0)
 
     def test_gap_insertion(self):
         cfg = TrackerConfig(min_duration_seconds=30)

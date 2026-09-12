@@ -67,7 +67,11 @@ class ActivityStorage:
         return self._default_schema()
 
     def check_for_unaudited_previous_day(self) -> Optional[Dict[str, Any]]:
-        """Check if temp_today.json contains un-audited data from a previous day."""
+        """Check if temp_today.json contains un-audited data from a previous day.
+
+        If found, immediately creates a pre-archive safety snapshot so that
+        unexpected crashes or failed network requests cannot obliterate the data.
+        """
         with self._lock:
             if not self.temp_file.exists():
                 return None
@@ -84,6 +88,15 @@ class ActivityStorage:
                     total_time = data.get("total_tracked_seconds", 0)
 
                     if file_date and file_date != today_str and not is_audited and total_time > 60:
+                        # Safety Pre-Archive Backup: Guarantee raw data persistence
+                        backup_path = self.archive_folder / f"activity_{file_date}_raw.json"
+                        if not backup_path.exists():
+                            try:
+                                with open(backup_path, "w", encoding="utf-8") as bf:
+                                    json.dump(data, bf, indent=2, ensure_ascii=False)
+                                print(f"[Storage] Safety pre-archive backup created: {backup_path.name}")
+                            except Exception as bex:
+                                print(f"[Storage] Warning: Failed to create safety backup: {bex}")
                         return data
             except Exception as e:
                 print(f"[Storage] Warning reading temp file for previous day audit: {e}")
@@ -103,10 +116,19 @@ class ActivityStorage:
             now = datetime.now()
             today_str = self._get_today_str()
 
-            # Day transition check while running continuously overnight
+            # Self-healing day transition check while running continuously overnight
             if self.current_data["date"] != today_str:
+                prev_date = self.current_data.get("date")
+                prev_time = self.current_data.get("total_tracked_seconds", 0)
+                if prev_date and prev_time > 0:
+                    try:
+                        self.archive_day(copy.deepcopy(self.current_data))
+                        print(f"[Storage] Automatically archived concluded day {prev_date} on midnight rollover.")
+                    except Exception as err:
+                        print(f"[Storage] Warning auto-archiving on midnight rollover: {err}")
+                self.current_data = self._default_schema(today_str)
+                self._dirty = True
                 self.flush()
-                return
 
             # Check for unmonitored wall-clock gap (e.g. system sleep or tracker restart)
             last_up = self.current_data.get("last_updated")

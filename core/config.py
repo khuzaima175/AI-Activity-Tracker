@@ -120,6 +120,21 @@ class FocusGuardianConfig:
             "walkthrough",
         ]
     )
+    whitelisted_channels: List[str] = field(
+        default_factory=lambda: [
+            "theprimeagen",
+            "fireship",
+            "andrej karpathy",
+            "3blue1brown",
+            "lex fridman",
+            "computerphile",
+            "freecodecamp",
+            "mit opencourseware",
+            "sentdex",
+            "networkchuck",
+            "veritasium",
+        ]
+    )
 
 
 @dataclass
@@ -227,6 +242,22 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
                 "explained",
                 "deep dive",
                 "walkthrough",
+            ],
+        ),
+        whitelisted_channels=guardian_raw.get(
+            "whitelisted_channels",
+            [
+                "theprimeagen",
+                "fireship",
+                "andrej karpathy",
+                "3blue1brown",
+                "lex fridman",
+                "computerphile",
+                "freecodecamp",
+                "mit opencourseware",
+                "sentdex",
+                "networkchuck",
+                "veritasium",
             ],
         ),
     )
