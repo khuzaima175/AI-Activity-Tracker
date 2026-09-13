@@ -521,6 +521,8 @@ def main():
     parser.add_argument("--test-delivery", action="store_true", help="Send test notification to configured channels")
     parser.add_argument("--web", action="store_true", help="Run web dashboard standalone server")
     parser.add_argument("--daemon", action="store_true", help="Run tracking daemon (default)")
+    parser.add_argument("--watch", "-w", action="store_true", help="Live watch mode: automatically refresh status every N seconds")
+    parser.add_argument("--interval", type=int, default=5, help="Refresh interval in seconds for --watch mode (default: 5)")
 
     args = parser.parse_args()
 
@@ -572,8 +574,20 @@ def main():
 
     # Quick actions (do not require daemon PID lock)
     if args.status or args.yesterday:
-        print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit)
-        return
+        if args.watch:
+            try:
+                while True:
+                    storage._load_or_init()
+                    os.system("cls" if os.name == "nt" else "clear")
+                    print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit)
+                    print(f"\n[🔄 Live Watch Mode] Updating every {args.interval}s │ Press Ctrl+C to exit")
+                    time.sleep(args.interval)
+            except KeyboardInterrupt:
+                print("\n[Exited Live Watch Mode]")
+            return
+        else:
+            print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit)
+            return
 
     if args.test_delivery:
         test_delivery(config, dispatcher)

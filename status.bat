@@ -1,3 +1,4 @@
 @echo off
-python "%~dp0main.py" --status
+title Daily Tracker Status - Live Watch
+python "%~dp0main.py" --status --watch %*
 pause
