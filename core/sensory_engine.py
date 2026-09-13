@@ -7,6 +7,8 @@ active focus enforcement, and privacy scrubbing.
 
 import ctypes
 from datetime import datetime, date
+import os
+import re
 import threading
 import time
 from typing import Callable, Optional, Tuple
@@ -18,6 +20,44 @@ import win32process
 from core.config import AppConfig
 from core.guardian import FocusGuardian
 from core.storage import ActivityStorage
+
+
+def _scrub_file_paths(title: str) -> str:
+    """Strip absolute Windows/Unix paths, user directories, and usernames from window titles."""
+    if not title:
+        return title
+
+    scrubbed = title
+
+    # 1. Scrub Windows user home directory: C:\Users\<Username>\ -> ~\
+    user_profile = os.environ.get("USERPROFILE", "")
+    if user_profile and user_profile in scrubbed:
+        scrubbed = scrubbed.replace(user_profile, "~")
+
+    username = os.environ.get("USERNAME", "")
+
+    # 2. General Windows drive absolute path: C:\...\folder\file.ext -> folder\file.ext
+    # Matches paths like G:\Important Projects\AI activity Tracker\core\sensory_engine.py
+    scrubbed = re.sub(
+        r"(?i)\b[a-zA-Z]:\\(?:[^\\/:*?\"<>|\r\n]+\\)*([^\\/:*?\"<>|\r\n]+\\[^\\/:*?\"<>|\r\n]+)",
+        r"\1",
+        scrubbed,
+    )
+    # Also handle single-file paths like C:\foo.txt -> foo.txt
+    scrubbed = re.sub(
+        r"(?i)\b[a-zA-Z]:\\([^\\/:*?\"<>|\r\n]+)",
+        r"\1",
+        scrubbed,
+    )
+
+    # 3. Unix-style paths: /home/username/... -> ...
+    scrubbed = re.sub(r"/(?:[^/\s]+/)+([^/\s]+/[^/\s]+)", r"\1", scrubbed)
+
+    # 4. Scrub any remaining explicit occurrences of username if length > 2
+    if username and len(username) > 2:
+        scrubbed = re.sub(rf"(?i)\b{re.escape(username)}\b", "[User]", scrubbed)
+
+    return scrubbed
 
 
 class LASTINPUTINFO(ctypes.Structure):
@@ -103,7 +143,7 @@ class SensoryEngine:
             if not hwnd:
                 return "System", "Idle Desktop"
 
-            raw_title = win32gui.GetWindowText(hwnd).strip()
+            raw_title = _scrub_file_paths(win32gui.GetWindowText(hwnd).strip())
             _, pid = win32process.GetWindowThreadProcessId(hwnd)
             if pid <= 0:
                 return "System", raw_title or "Desktop"
@@ -185,7 +225,17 @@ class SensoryEngine:
         if idle_seconds >= self.config.tracker.idle_threshold_seconds:
             audio_playing, audio_proc = check_active_audio_playback()
 
-        if audio_playing:
+        # Differentiate Foreground Audio (active engagement with window) vs Background Audio (e.g. Spotify while away)
+        is_foreground_audio = False
+        if audio_playing and audio_proc:
+            a_proc = audio_proc.lower()
+            p_proc = proc_name.lower()
+            if a_proc == p_proc or (a_proc.endswith(".exe") and a_proc[:-4] == p_proc):
+                is_foreground_audio = True
+            elif is_media and any(b in p_proc for b in ("chrome", "firefox", "edge", "brave", "opera", "vlc", "potplayer", "mpv")):
+                is_foreground_audio = True
+
+        if is_foreground_audio:
             effective_idle_threshold = max(
                 self.config.tracker.idle_threshold_seconds,
                 getattr(self.config.tracker, "audio_idle_threshold_seconds", 1800),
@@ -205,10 +255,17 @@ class SensoryEngine:
                     print(f"[SensoryEngine] Retroactively reassigned {reassigned}s from active window to AFK.")
                 self._was_afk = True
 
-            self.storage.record_activity("AFK", "Away From Keyboard / Idle", elapsed_sec, is_afk=True)
+            # Differentiate background audio from generic AFK
+            if audio_playing and audio_proc and not is_foreground_audio:
+                clean_audio_proc = audio_proc[:-4] if audio_proc.lower().endswith(".exe") else audio_proc
+                afk_label = f"🎧 Background Audio ({clean_audio_proc})"
+            else:
+                afk_label = "Away From Keyboard / Idle"
+
+            self.storage.record_activity("AFK", afk_label, elapsed_sec, is_afk=True)
             self.current_window_process = "AFK"
-            self.current_window_title = "Away From Keyboard"
-            self.guardian.check_and_nudge("AFK", "Away From Keyboard", elapsed_sec, is_afk=True)
+            self.current_window_title = afk_label
+            self.guardian.check_and_nudge("AFK", afk_label, elapsed_sec, is_afk=True)
             return
 
         # Active focus resumed
@@ -227,18 +284,18 @@ class SensoryEngine:
     def _loop(self) -> None:
         """Background sampling loop."""
         self.last_tick_time = time.time()
-        last_date_checked = date.today().isoformat()
+        last_date_checked = self.storage._get_today_str()
 
         while self._running:
             time.sleep(self.config.tracker.tick_interval_seconds)
             try:
-                # Check for day rollover while running continuously
-                today_iso = date.today().isoformat()
+                # Check for biological day rollover while running continuously
+                today_iso = self.storage._get_today_str()
                 if today_iso != last_date_checked:
                     yesterday_iso = last_date_checked
                     last_date_checked = today_iso
                     self.last_tick_time = time.time()  # Reset tick anchor so sleep isn't dumped into new day
-                    print(f"[SensoryEngine] Day boundary crossed: {yesterday_iso} -> {today_iso}")
+                    print(f"[SensoryEngine] Biological day boundary crossed: {yesterday_iso} -> {today_iso}")
                     if self.on_day_change:
                         try:
                             # Run day change audit in background thread so 30-60s AI/Resend calls do not freeze sampling

@@ -39,7 +39,7 @@ elif hasattr(sys.stderr, "reconfigure"):
 
 from core.config import load_config, AppConfig
 from core.storage import ActivityStorage
-from core.sensory_engine import SensoryEngine
+from core.sensory_engine import SensoryEngine, _scrub_file_paths
 from core.auditor import DailyAuditor
 from core.delivery import DeliveryDispatcher
 
@@ -63,11 +63,11 @@ def handle_previous_day_recovery(config: AppConfig, storage: ActivityStorage, au
 
 
 def _clean_window_title(title: str, proc_name: str) -> str:
-    """Scrub notification badges, repetitive browser suffixes, and visual noise from window titles."""
+    """Scrub notification badges, repetitive browser suffixes, file paths, and visual noise from window titles."""
     if not title:
         return "Untitled"
 
-    cleaned = title.strip()
+    cleaned = _scrub_file_paths(title.strip())
     # Strip notification counters: (20), (13), [3], etc.
     cleaned = re.sub(r"^\s*[\(\[]\d+[\)\]]\s*", "", cleaned)
 
@@ -125,7 +125,7 @@ def _render_ascii_bar(pct: float, width: int = 16) -> str:
     return "█" * filled + "░" * (width - filled)
 
 
-def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_limit: Optional[int] = None):
+def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_limit: Optional[int] = None, timeline_limit: Optional[int] = None):
     """Print an executive, highly readable real-time focus dashboard and timeline.
 
     Includes Late-Night Session Continuity Bridge: when inspecting early in the morning
@@ -334,6 +334,19 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
                 return "🔒"
             return "🌐"
 
+        def get_phase_info(time_str: str) -> str:
+            m = parse_time_to_minutes(time_str)
+            if m < 360:
+                return "🌙 Night & Pre-Dawn Hours (00:00 - 06:00)"
+            elif m < 720:
+                return "🌅 Morning Session (06:00 - 12:00)"
+            elif m < 1020:
+                return "☀️ Midday & Afternoon Focus (12:00 - 17:00)"
+            elif m < 1260:
+                return "🌆 Evening Wind-Down (17:00 - 21:00)"
+            else:
+                return "🌙 Late-Night Sprint (21:00 - 24:00)"
+
         def print_item(item):
             dur_f = format_duration(item["duration"])
             badge = get_badge(item["process"], item["clean_title"])
@@ -359,7 +372,15 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
                 item for item in merged_today
                 if parse_time_to_minutes(item.get("end", "00:00")) >= cutoff_today_m
             ]
-        for item in merged_today[-25:]:
+
+        items_to_display = merged_today[-timeline_limit:] if (timeline_limit and timeline_limit > 0) else merged_today
+
+        current_phase = None
+        for item in items_to_display:
+            phase = get_phase_info(item["start"])
+            if phase != current_phase and len(items_to_display) > 8:
+                current_phase = phase
+                print(f"\n  ─── {phase} ───")
             print_item(item)
 
     print("=" * 68 + "\n")
@@ -495,6 +516,7 @@ def main():
     parser.add_argument("--status", action="store_true", help="Print today's tracked metrics and exit")
     parser.add_argument("--yesterday", action="store_true", help="Print yesterday's full metrics and exit")
     parser.add_argument("--hours", type=int, default=None, help="Filter status timeline to last N hours (spans midnight)")
+    parser.add_argument("--limit", type=int, default=None, help="Limit number of timeline items shown in terminal (default: show all)")
     parser.add_argument("--test-delivery", action="store_true", help="Send test notification to configured channels")
     parser.add_argument("--daemon", action="store_true", help="Run tracking daemon (default)")
 
@@ -507,7 +529,7 @@ def main():
 
     # Quick actions (do not require daemon PID lock)
     if args.status or args.yesterday:
-        print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours)
+        print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit)
         return
 
     if args.test_delivery:

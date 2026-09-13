@@ -47,8 +47,9 @@
     "email_from": "Daily Chronicle <onboarding@resend.dev>"
   },
   "schedule": {
-    "auto_report_time": "21:00",
-    "auto_audit_yesterday_on_startup": true
+    "auto_report_time": "04:00",
+    "auto_audit_yesterday_on_startup": true,
+    "day_boundary_cutoff_hour": 4
   },
   "ai": {
     "model": "gemini-3.5-flash-lite",

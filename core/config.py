@@ -55,6 +55,7 @@ class StorageConfig:
     temp_file_path: Path = PROJECT_ROOT / "data" / "temp_today.json"
     reports_folder: Path = PROJECT_ROOT / "daily_logs"
     archive_folder: Path = PROJECT_ROOT / "data" / "archive"
+    day_boundary_cutoff_hour: int = 4
 
 
 @dataclass
@@ -72,8 +73,9 @@ class DeliveryConfig:
 
 @dataclass
 class ScheduleConfig:
-    auto_report_time: str = "21:00"  # HH:MM 24-hour format
+    auto_report_time: str = "04:00"  # HH:MM 24-hour format
     auto_audit_yesterday_on_startup: bool = True
+    day_boundary_cutoff_hour: int = 4  # Biological day cutoff (e.g. 04:00 AM)
 
 
 @dataclass
@@ -182,6 +184,9 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         custom_title_masks=privacy_raw.get("custom_title_masks", {}),
     )
 
+    schedule_raw = raw_data.get("schedule", {})
+    cutoff_hour = int(schedule_raw.get("day_boundary_cutoff_hour", 4))
+
     storage_raw = raw_data.get("storage", {})
     temp_path = storage_raw.get("temp_file_path", "./data/temp_today.json")
     reports_folder = storage_raw.get("reports_folder", "./daily_logs")
@@ -191,6 +196,7 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         temp_file_path=(PROJECT_ROOT / temp_path).resolve() if not Path(temp_path).is_absolute() else Path(temp_path),
         reports_folder=(PROJECT_ROOT / reports_folder).resolve() if not Path(reports_folder).is_absolute() else Path(reports_folder),
         archive_folder=(PROJECT_ROOT / archive_folder).resolve() if not Path(archive_folder).is_absolute() else Path(archive_folder),
+        day_boundary_cutoff_hour=cutoff_hour,
     )
 
     delivery_raw = raw_data.get("delivery", {})
@@ -208,8 +214,9 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
 
     schedule_raw = raw_data.get("schedule", {})
     schedule = ScheduleConfig(
-        auto_report_time=str(schedule_raw.get("auto_report_time", "21:00")),
+        auto_report_time=str(schedule_raw.get("auto_report_time", "04:00")),
         auto_audit_yesterday_on_startup=bool(schedule_raw.get("auto_audit_yesterday_on_startup", True)),
+        day_boundary_cutoff_hour=int(schedule_raw.get("day_boundary_cutoff_hour", 4)),
     )
 
     ai_raw = raw_data.get("ai", {})

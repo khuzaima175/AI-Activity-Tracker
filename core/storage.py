@@ -6,7 +6,7 @@ and non-destructive checkpointing for evening audits.
 """
 
 import copy
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 import json
 import os
 from pathlib import Path
@@ -14,6 +14,18 @@ import shutil
 import threading
 from typing import Any, Dict, List, Optional
 from core.config import StorageConfig
+
+
+def get_logical_date(now: Optional[datetime] = None, cutoff_hour: int = 4) -> str:
+    """Calculate the logical/biological day string (YYYY-MM-DD).
+
+    Anchored to cutoff_hour (default 04:00 AM) so late-night sprints (e.g. 23:00 - 03:00)
+    remain part of the preceding day's audit and narrative chronicle.
+    """
+    if now is None:
+        now = datetime.now()
+    logical_dt = now - timedelta(hours=cutoff_hour)
+    return logical_dt.date().isoformat()
 
 
 class ActivityStorage:
@@ -36,7 +48,8 @@ class ActivityStorage:
         self._last_flush_time: float = 0.0
 
     def _get_today_str(self) -> str:
-        return date.today().isoformat()
+        cutoff = getattr(self.config, "day_boundary_cutoff_hour", 4)
+        return get_logical_date(cutoff_hour=cutoff)
 
     def _default_schema(self, for_date: Optional[str] = None) -> Dict[str, Any]:
         d_str = for_date or self._get_today_str()
@@ -340,9 +353,10 @@ class ActivityStorage:
 
     def get_yesterday_data(self) -> Optional[Dict[str, Any]]:
         """Retrieve yesterday's archived data dictionary if it exists."""
-        from datetime import timedelta
         with self._lock:
-            yesterday_str = (date.today() - timedelta(days=1)).isoformat()
+            cutoff = getattr(self.config, "day_boundary_cutoff_hour", 4)
+            current_logical_dt = datetime.now() - timedelta(hours=cutoff)
+            yesterday_str = (current_logical_dt.date() - timedelta(days=1)).isoformat()
             archive_path = self.archive_folder / f"activity_{yesterday_str}.json"
             if archive_path.exists():
                 try:

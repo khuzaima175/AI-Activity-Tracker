@@ -116,7 +116,39 @@
 - **How It Was Fixed**:
   - In [core/guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/guardian.py), used a domain boundary regex so `"x.com"` only matches standalone domains and URLs.
   - Refined educational keywords in [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py) and [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json) from bare `"talk"` to `"tech talk"`, `"ted talk"`, `"conference talk"`, preventing general talk shows from being whitelisted as study material.
-- **Files Modified**: [core/guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/guardian.py), [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [tests/test_guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_guardian.py).
+- **Files Modified**: [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [core/guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/guardian.py), [tests/test_guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_guardian.py).
+
+### [2026-09-13] — Edge-Case Hardening & Timeline Bug Fixes
+
+#### 6. The "Spotify Trap" (Audio Idle Threshold Isolation)
+- **Problem**: When audio played (via `pycaw`), the sensory engine relaxed the idle threshold from 3 minutes to 30 minutes to accommodate meetings/videos. However, if Spotify, Apple Music, or a podcast played in the background while the user walked away or fell asleep, the tracker logged up to 30 minutes of idle time as active work in whatever IDE or editor was left in the foreground.
+- **How It Was Fixed**:
+  - In [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), distinguished between **foreground audio** (audio process matches foreground window process or media player/browser) and **background audio** (e.g. Spotify playing while IDE is in foreground).
+  - When user input is idle $\ge 180$s with background audio playing, the tracker flags AFK, retroactively deducts the initial 180s from the foreground app, and records the interval as `AFK: 🎧 Background Audio ({clean_audio_proc})`. Only active foreground media playback relaxes the idle threshold to 1800s.
+- **Files Modified**: [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [tests/test_sensory.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_sensory.py), [tests/test_fixes_edge_cases.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_fixes_edge_cases.py).
+
+#### 7. IDE Absolute File Path & Username Privacy Leakage Scrubber
+- **Problem**: Windows IDE titles (VS Code, JetBrains, Antigravity IDE) often include full absolute paths (e.g. `g:\Important Projects\AI activity Tracker\core\sensory_engine.py - Visual Studio Code` or `C:\Users\Khuzaima\...`). This leaked raw system paths and the user's OS username into raw activity JSON files and into the prompt sent to Google Gemini.
+- **How It Was Fixed**:
+  - Implemented `_scrub_file_paths(title: str)` in [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py) and [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py).
+  - Systematically scrubs `USERPROFILE` (`C:\Users\Khuzaima\`), Windows drive paths (`C:\...\folder\file.ext` $\rightarrow$ `folder\file.ext`), Unix paths, and the raw OS username before window titles enter storage or Gemini prompts.
+- **Files Modified**: [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [tests/test_fixes_edge_cases.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_fixes_edge_cases.py).
+
+#### 8. The "Biological Day" (04:00 AM Anchor)
+- **Problem**: Natural developer work patterns frequently run past midnight. The strict 00:00 calendar cutoff split a single cohesive late-night coding sprint across two separate daily files, skewing flow metrics and generating premature/fragmented audits.
+- **How It Was Fixed**:
+  - Added `day_boundary_cutoff_hour = 4` to `ScheduleConfig`, `StorageConfig`, and [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json).
+  - Implemented `get_logical_date(now, cutoff_hour=4)` in [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py).
+  - Updated `_get_today_str()`, `get_yesterday_data()`, and daemon day rollover checks in [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py) to rollover at 04:00 AM instead of 00:00 midnight. Late-night sessions from 22:00 to 03:59 stay intact in that night's chronicle.
+- **Files Modified**: [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [tests/test_fixes_edge_cases.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_fixes_edge_cases.py).
+
+#### 9. Terminal Daily Status Timeline Truncation Bug
+- **Problem**: `python main.py --status` displayed aggregate statistics correctly, but in the timeline stream it only printed the last 20–25 minutes of activity because line 362 had a hardcoded slice: `for item in merged_today[-25:]: print_item(item)`. The prior 6 hours of work were completely hidden from view.
+- **How It Was Fixed**:
+  - Removed the hardcoded `[-25:]` slice from [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py).
+  - Added session phase banners (`🌙 Night & Pre-Dawn Hours`, `🌅 Morning Session`, `☀️ Midday & Afternoon Focus`, `🌆 Evening Wind-Down`, `🌙 Late-Night Sprint`) for fast scannability.
+  - Added optional `--limit <N>` argument to allow users to cap entries if they desire, defaulting to full 24-hour timeline display.
+- **Files Modified**: [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [tests/test_guardian.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_guardian.py).
 
 #### 13. Segregated Productive Work from Gaming in Notification Delivery
 - **Problem**: Notifications, summary toasts, Discord embeds, and Telegram messages reported `formatted_screen_time` as **"Work Time"**, which included all gaming hours (e.g. Factorio), contradicting the gaming segregation requirement.
@@ -169,11 +201,14 @@
 | **Attention Fragmentation Index** | ✅ **Working** | Measures switches/10m; classifies Vibe Coding Flow vs Context-Thrashing in CLI & LLM prompt. |
 | **Custom Title Aliasing** | ✅ **Working** | Substrings replaced with custom alias (`"Doing Something Strange"`) before DB & Gemini. |
 | **Ignored Titles / Sites** | ✅ **Working** | Substrings in `ignored_titles` drop sampling ticks immediately (0s recorded, 0 sent). |
-| **CoreAudio Playback Detection** | ✅ **Working** | `pycaw` with thread-safe `CoInitialize` detects active sessions; relaxes idle to 1800s. |
-| **Automated Test Suite** | ✅ **100% PASS** | **42/42 tests passing in ~0.20s** (`python -m unittest discover -s tests -p "test_*.py"`). |
+| **Spotify Trap Isolation** | ✅ **Working** | Background audio (Spotify/podcasts) no longer relaxes idle threshold during AFK; only active foreground audio extends idle limit. |
+| **Path & Username Scrubber** | ✅ **Working** | `_scrub_file_paths()` strips OS username, drive letters, and full file paths before storage and Gemini prompt. |
+| **Biological Day (04:00 AM)**| ✅ **Working** | Anchors daily tracking at 04:00 AM cutoff hour; late night coding sessions preserved in cohesive daily files. |
+| **Full Day Terminal Stream** | ✅ **Working** | Fixed `[-25:]` truncation in `--status`; renders complete 24h timeline partitioned by session phases. |
+| **Automated Test Suite** | ✅ **100% PASS** | **49/49 tests passing in ~0.20s** (`python -m unittest discover -s tests -p "test_*.py"`). |
 | **Win32 Sensory Engine** | ✅ **Working** | Low-overhead 5s polling via `GetForegroundWindow` and `GetLastInputInfo`. |
-| **Audio Playback Detection** | ✅ **Working** | Thread-safe CoreAudio state check via `pycaw`; relaxes idle limit to 30m during playback. |
-| **Smart Media Awareness** | ✅ **Working** | 20m idle relaxation for YouTube, Netflix, VLC, Spotify. |
+| **CoreAudio Playback Detection** | ✅ **Working** | Thread-safe CoreAudio state check via `pycaw`; relaxes idle limit to 30m during foreground playback. |
+| **Smart Media Awareness** | ✅ **Working** | 20m idle relaxation for YouTube, Netflix, VLC, Spotify when active. |
 | **Morning Launchpad** | ✅ **Working** | Extracts closing work files; generates 3 low-friction morning startup directives in Section 9. |
 | **Late-Night Continuity Bridge** | ✅ **Working** | `--status` automatically bridges pre-midnight sprint into today's flow; `--yesterday` & `--hours`. |
 | **Retroactive AFK Deduction**| ✅ **Working** | Retroactively reassigns first 3m idle from foreground app to AFK (0 ghost work). |
@@ -182,7 +217,7 @@
 | **Focus Guardian Nudges** | ✅ **Working** | Domain-boundary regex alerts with educational & channel whitelisting (no Dropbox/Box false alerts). |
 | **Inline CSS XHTML Email** | ✅ **Working** | Dark mode table layout with 100% Gmail/Outlook compatibility + plain-text part. |
 | **Single-Instance Daemon** | ✅ **Working** | PID lock file + process table filter ignoring wrapper shells. |
-| **Terminal Dashboard** | ✅ **Working** | `python main.py --status` renders ASCII bars, collapsed tabs, continuous night sprint banner. |
+| **Terminal Dashboard** | ✅ **Working** | `python main.py --status` renders ASCII bars, collapsed tabs, continuous night sprint banner, and full day phases. |
 | **Tray Icon Dashboard** | ✅ **Working** | Includes "View Today's Status", auto-audit schedule worker runs in background. |
 
 ---
