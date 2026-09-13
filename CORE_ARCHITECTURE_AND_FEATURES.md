@@ -15,7 +15,8 @@
 7. [Feature 6: Focus Guardian & Educational Whitelisting](#-feature-6-focus-guardian--educational-whitelisting)
 8. [Feature 7: Executive CLI Dashboard (`--status`)](#-feature-7-executive-cli-dashboard---status)
 9. [Feature 8: Robust Single-Instance PID Locking & Fast Shutdown](#-feature-8-robust-single-instance-pid-locking--fast-shutdown)
-10. [Debugging, Testing & Verification Playbook](#-debugging-testing--verification-playbook)
+10. [Feature 9: "Context-Thrashing" & Attention Fragmentation Index](#-feature-9-context-thrashing--attention-fragmentation-index)
+11. [Debugging, Testing & Verification Playbook](#-debugging-testing--verification-playbook)
 
 ---
 
@@ -269,10 +270,49 @@ if check_process_table:
 
 ---
 
+## ⚡ Feature 9: "Context-Thrashing" & Attention Fragmentation Index (Vibe Coding Aware)
+
+### Problem It Solves
+Two hours logged inside an IDE with 50 frantic browser tab switches is fundamentally different from two hours spent uninterrupted on a single architectural file. Raw duration metrics failed to capture cognitive continuity, task switching friction, and attention fragmentation. Furthermore, in the era of AI-assisted development ("vibe coding"), developers naturally and rapidly iterate between editors, terminals, AI models, and localhost previews. The tracker must recognize this productive toolchain loop without falsely penalizing it as distraction.
+
+### Implementation in Core ([core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py) & [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py))
+
+#### 1. Context-Switching & Fragmentation Algorithm
+`compute_fragmentation_metrics(raw_blocks, total_screen_time_sec)`:
+- Excludes AFK pauses and system sleep gaps.
+- Tracks transitions between adjacent active blocks (process switches and in-app window/tab switches).
+- Integrates `is_dev_ai_activity()` toolchain clustering (`cursor`, `windsurf`, `zed`, `code`, `antigravity`, `terminal`, `warp`, `chatgpt`, `claude`, `localhost`, `github`, etc.).
+- Normalizes transitions to 10-minute active intervals:
+  $$\text{Switching Velocity} = \frac{\text{Total Switches}}{\text{Total Screen Seconds} / 600}$$
+- Classifies 10-minute active intervals with vibe-coding aware thresholds:
+  - **Deep Flow State 🌊**: $\le 10$ switches per 10 minutes.
+  - **Active Vibe Coding Flow ⚡🤖 / Balanced Focus ⚖️**: $10.1 - 35$ switches per 10 minutes (or up to $50$ switches / 10m when $>35\%$ switches are inside dev/AI toolchains).
+  - **High-Frequency Multitasking 🔀**: $35.1 - 38$ switches per 10 minutes in non-dev tools.
+  - **High Context-Thrashing ⚡**: $> 38$ switches per 10 minutes in non-dev tools (or $> 50$ in dev).
+- Extracts the user's **Longest Unbroken Flow Block** in a single application.
+
+#### 2. LLM Prompt Integration & Cognitive Guidance
+Injects the telemetry into `build_audit_prompt()` under `=== ⚡ COGNITIVE FLOW & ATTENTION FRAGMENTATION ===`:
+- Mandates in Rule 5 that Gemini explicitly evaluate cognitive continuity in Section 2 (Focus & Energy Score) and Section 9 (Attention Leaks).
+
+#### 3. Real-Time Terminal Card (`--status` and `--yesterday`)
+Renders a live card in the CLI dashboard:
+```text
+--------------------------------------------------------------------
+⚡ ATTENTION FLOW & COGNITIVE STABILITY:
+--------------------------------------------------------------------
+  • Cognitive State:     Deep Flow State 🌊 (9.3 switches / 10m active)
+  • Context Transitions: 300 total switches (148 app switches, 152 tab glances)
+  • Flow Distribution:   68.3% Deep Flow 🌊 │ 31.0% Balanced ⚖️ │ 0.7% Thrashing ⚡
+  • Longest Flow Block:  55m in chrome (Home - NetMirror)
+```
+
+---
+
 ## 🧪 Debugging, Testing & Verification Playbook
 
 ### 1. Running the Automated Test Suite
-The repository includes 21 isolated offline unit tests covering the sensory engine, storage, distillation, gaming detection, guardian, and lifecycle:
+The repository includes 42 isolated offline unit tests covering the sensory engine, storage, distillation, gaming detection, guardian, lifecycle, and attention fragmentation:
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py"
@@ -280,7 +320,7 @@ python -m unittest discover -s tests -p "test_*.py"
 
 Expected output:
 ```text
-Ran 21 tests in ~0.06s
+Ran 42 tests in ~0.20s
 OK
 ```
 

@@ -107,6 +107,8 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 ├── audit_now.bat               # One-click immediate Gemini audit & email dispatch
 ├── config.json                 # User-configurable settings
 ├── CORE_ARCHITECTURE_AND_FEATURES.md # In-depth technical & implementation guide
+├── FEATURE_EXPLAINER_AND_LEARNINGS.md # Human-friendly feature explainers & bug memory clues
+├── AGENT_HANDOVER_AND_CHANGELOG.md # Master developer handover & 16-item bug changelog
 ├── .env.example                # Example environment variables template
 └── requirements.txt            # Python dependencies
 ```

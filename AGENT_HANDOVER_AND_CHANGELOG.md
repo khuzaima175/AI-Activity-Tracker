@@ -141,16 +141,36 @@
   - In [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), filtered today's timeline when `--hours` is specified and rendered `⏸️` for System sleep gaps.
 - **Files Modified**: [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [core/tray.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/tray.py).
 
+#### 16. Context-Thrashing & Attention Fragmentation Index (Vibe Coding Aware)
+- **Goal/Problem**: Distinguish high-friction, fragmented distraction (e.g. rapid jumping between social media, YouTube, and IDE) from deep flow states and modern high-speed AI-assisted "vibe coding" (rapid loops between Cursor/VS Code, terminal, AI chatbots like Claude/ChatGPT, and localhost).
+- **How It Was Solved**:
+  - In [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py), implemented `compute_fragmentation_metrics()`:
+    - Filters out AFK and System sleep blocks.
+    - Counts app-level transitions and in-app window/tab switches.
+    - Added `is_dev_ai_activity()` toolchain clustering recognizing modern vibe-coding workflows (`cursor`, `windsurf`, `zed`, `code`, `antigravity`, `terminal`, `warp`, `chatgpt`, `claude`, `localhost`, `github`, etc.).
+    - Calculates switching velocity normalized to 10 minutes of active screen time.
+    - Divides the timeline into 10-minute active buckets with vibe-aware tolerances:
+      - **Deep Flow State 🌊** ($\le 10$ switches / 10m).
+      - **Active Vibe Coding Flow ⚡🤖 / Balanced Focus ⚖️** ($10.1 - 35$ switches / 10m, or up to $50$ switches / 10m when $>35\%$ switches are dev/AI tools).
+      - **High-Frequency Multitasking 🔀** ($35.1 - 38$ switches / 10m in non-dev apps).
+      - **High Context-Thrashing ⚡** ($> 38$ switches / 10m in non-dev apps or $> 50$ in dev).
+    - Extracts the longest uninterrupted focus block in a single application.
+  - Injected `=== ⚡ COGNITIVE FLOW & ATTENTION FRAGMENTATION ===` telemetry and evaluation instructions into `build_audit_prompt()`.
+  - In [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), enhanced `print_status()` with a live **"⚡ ATTENTION FLOW & COGNITIVE STABILITY"** card displaying the cognitive state badge, switching velocity, flow distribution percentages, and longest flow block.
+  - Added comprehensive test suite in [tests/test_fragmentation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_fragmentation.py) (8 tests covering pure flow, rapid thrashing, AFK exclusion, high-speed vibe coding at 35 switches/10m, and prompt integration).
+- **Files Modified**: [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py), [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [tests/test_fragmentation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_fragmentation.py).
+
 ---
 
 ## 🔍 Verification & What Works Table
 
 | Subsystem / Feature | Status | Verification Summary |
 | :--- | :--- | :--- |
+| **Attention Fragmentation Index** | ✅ **Working** | Measures switches/10m; classifies Vibe Coding Flow vs Context-Thrashing in CLI & LLM prompt. |
 | **Custom Title Aliasing** | ✅ **Working** | Substrings replaced with custom alias (`"Doing Something Strange"`) before DB & Gemini. |
 | **Ignored Titles / Sites** | ✅ **Working** | Substrings in `ignored_titles` drop sampling ticks immediately (0s recorded, 0 sent). |
 | **CoreAudio Playback Detection** | ✅ **Working** | `pycaw` with thread-safe `CoInitialize` detects active sessions; relaxes idle to 1800s. |
-| **Automated Test Suite** | ✅ **100% PASS** | **34/34 tests passing in ~0.19s** (`python -m unittest discover -s tests -p "test_*.py"`). |
+| **Automated Test Suite** | ✅ **100% PASS** | **42/42 tests passing in ~0.20s** (`python -m unittest discover -s tests -p "test_*.py"`). |
 | **Win32 Sensory Engine** | ✅ **Working** | Low-overhead 5s polling via `GetForegroundWindow` and `GetLastInputInfo`. |
 | **Audio Playback Detection** | ✅ **Working** | Thread-safe CoreAudio state check via `pycaw`; relaxes idle limit to 30m during playback. |
 | **Smart Media Awareness** | ✅ **Working** | 20m idle relaxation for YouTube, Netflix, VLC, Spotify. |

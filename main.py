@@ -132,7 +132,7 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
     (00:00 - 05:00), automatically displays the ongoing continuous session from yesterday
     evening across midnight!
     """
-    from core.distillation import format_duration, parse_time_to_minutes
+    from core.distillation import format_duration, parse_time_to_minutes, compute_fragmentation_metrics
 
     now_dt = datetime.now()
 
@@ -177,6 +177,33 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
                 y_active_sec = sum(b.get("duration_seconds", 0) for b in yesterday_night_blocks if b.get("process") != "AFK")
                 comb_active = y_active_sec + work_sec
                 print(f"🌙 Continuous Night Sprint: [{first_start} - {now_dt.strftime('%H:%M')}] │ Active Work Across Midnight: {format_duration(comb_active)}")
+
+    # Attention Flow & Cognitive Stability (Fragmentation Index)
+    timeline_blocks = data.get("timeline_blocks", [])
+    if work_sec >= 60 and timeline_blocks:
+        frag = compute_fragmentation_metrics(timeline_blocks, work_sec)
+        l_sess = frag.get("longest_flow_session", {})
+        l_dur = l_sess.get("formatted", "0m")
+        l_proc = l_sess.get("process", "None")
+        l_title = l_sess.get("title", "")
+        clean_l_title = _clean_window_title(l_title, l_proc)
+        if len(clean_l_title) > 42:
+            clean_l_title = clean_l_title[:39] + "..."
+        l_disp = f"{l_dur} in {l_proc}" + (f" ({clean_l_title})" if clean_l_title else "")
+
+        print("\n" + "-" * 68)
+        print("⚡ ATTENTION FLOW & COGNITIVE STABILITY:")
+        print("-" * 68)
+        print(f"  • Cognitive State:     {frag['level']} ({frag['switches_per_10m']} switches / 10m active)")
+        print(f"  • Context Transitions: {frag['total_switches']} total switches ({frag['app_switches']} app switches, {frag['tab_switches']} tab glances)")
+        print(f"  • Flow Distribution:   {frag['flow_state_pct']}% Deep Flow 🌊 │ {frag['balanced_pct']}% Balanced ⚖️ │ {frag['thrashing_pct']}% Thrashing ⚡")
+        if l_sess.get("duration_seconds", 0) >= 60:
+            print(f"  • Longest Flow Block:  {l_disp}")
+        dev_sess = frag.get("longest_dev_session", {})
+        if dev_sess.get("duration_seconds", 0) >= 600:
+            d_dur = dev_sess.get("formatted", "0m")
+            d_span = f"[{dev_sess.get('start')} - {dev_sess.get('end')}]" if dev_sess.get("start") else ""
+            print(f"  • Unified AI Dev Arc:  {d_dur} continuous AI & Engineering sprint {d_span}")
 
     # 1. Real-Time Category Allocation Breakdown
     category_totals = {}

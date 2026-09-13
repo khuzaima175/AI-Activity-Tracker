@@ -111,6 +111,393 @@ def format_duration(seconds: int) -> str:
     return f"{remaining_minutes}m"
 
 
+DEV_AI_PROCS = {
+    "code.exe",
+    "cursor.exe",
+    "windsurf.exe",
+    "zed.exe",
+    "antigravity.exe",
+    "pycharm64.exe",
+    "idea64.exe",
+    "windowsterminal.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "warp.exe",
+    "devenv.exe",
+    "sublime_text.exe",
+}
+
+DEV_AI_KEYWORDS = (
+    "chatgpt",
+    "claude",
+    "cursor",
+    "gemini",
+    "deepseek",
+    "github",
+    "localhost",
+    "127.0.0.1",
+    "stackoverflow",
+    "v0.dev",
+    "bolt.new",
+    "perplexity",
+    "antigravity",
+    "terminal",
+    "python",
+    "test_",
+    "ollama",
+    "jupyter",
+    "colab",
+    ".py",
+    ".ts",
+    ".js",
+    ".json",
+    ".md",
+    ".html",
+    ".css",
+    "diff",
+    "commit",
+    "git",
+    "pull request",
+)
+
+
+def is_dev_ai_activity(process_name: str, window_title: str) -> bool:
+    """Check if activity is part of the modern developer / AI vibe-coding ecosystem."""
+    proc = process_name.lower()
+    title = window_title.lower()
+    if proc in DEV_AI_PROCS:
+        return True
+    return any(kw in proc or kw in title for kw in DEV_AI_KEYWORDS)
+
+
+def compute_fragmentation_metrics(
+    raw_blocks: List[Dict[str, Any]],
+    total_screen_time_sec: int,
+) -> Dict[str, Any]:
+    """Calculate the Attention Fragmentation Index tuned for the Vibe Coding era.
+
+    In modern AI-assisted development, rapid switching between IDE, terminal,
+    AI chatbots, and localhost previews is natural, productive workflow.
+    
+    Categorizes 10-minute active intervals into:
+    - Deep Flow State (<= 10 switches / 10m): Immersed single-task or steady focus.
+    - Active Vibe Coding / Balanced (10.1 - 35 switches / 10m, or up to 50 / 10m for AI/dev loops):
+      Fast-paced AI prompting, code generation, terminal testing, and tab referencing.
+    - High-Frequency Multitasking (35.1 - 50 switches / 10m): Frequent multi-app hopping without dev focus.
+    - Context-Thrashing (> 50 switches / 10m, or > 35 for non-dev apps): Frantic distraction.
+    """
+    if not raw_blocks or total_screen_time_sec <= 0:
+        return {
+            "total_switches": 0,
+            "app_switches": 0,
+            "tab_switches": 0,
+            "vibe_switches": 0,
+            "switches_per_10m": 0.0,
+            "level": "Deep Flow State 🌊",
+            "badge": "🌊 Deep Flow",
+            "description": "No active screen time or switches recorded.",
+            "flow_state_pct": 100.0,
+            "balanced_pct": 0.0,
+            "thrashing_pct": 0.0,
+            "longest_flow_session": {
+                "process": "None",
+                "title": "None",
+                "duration_seconds": 0,
+                "formatted": "0m",
+                "start": "",
+                "end": "",
+            },
+            "longest_dev_session": {
+                "duration_seconds": 0,
+                "formatted": "0m",
+                "start": "",
+                "end": "",
+            },
+        }
+
+    # 1. Filter out AFK and System sleep blocks
+    active_blocks: List[Dict[str, Any]] = []
+    for b in raw_blocks:
+        proc = b.get("process", "")
+        title = b.get("title", "")
+        dur = b.get("duration_seconds", 0)
+        is_offline = (
+            proc in ("AFK", "System")
+            or b.get("is_gap")
+            or "sleep" in title.lower()
+            or "away from keyboard" in title.lower()
+        )
+        if not is_offline and dur > 0:
+            active_blocks.append(b)
+
+    # 2. Count transitions & track vibe-coding toolchain switches
+    total_switches = 0
+    app_switches = 0
+    tab_switches = 0
+    vibe_switches = 0
+
+    for i in range(1, len(active_blocks)):
+        prev = active_blocks[i - 1]
+        curr = active_blocks[i]
+        p_proc = prev.get("process", "")
+        p_title = prev.get("title", "")
+        c_proc = curr.get("process", "")
+        c_title = curr.get("title", "")
+
+        is_switch = (c_proc != p_proc) or (c_title != p_title)
+        if is_switch:
+            total_switches += 1
+            if c_proc != p_proc:
+                app_switches += 1
+            else:
+                tab_switches += 1
+
+            # Check if this switch occurred inside the dev/AI ecosystem
+            if is_dev_ai_activity(p_proc, p_title) and is_dev_ai_activity(c_proc, c_title):
+                vibe_switches += 1
+
+    # 3. Switching rate per 10m (Velocity)
+    active_10m_units = total_screen_time_sec / 600.0
+    switches_per_10m = round(total_switches / max(1.0, active_10m_units), 1)
+
+    # 4. Longest uninterrupted focus session in a single application
+    longest_flow_dur = 0
+    longest_flow_proc = "None"
+    longest_flow_title = "None"
+    longest_flow_start = ""
+    longest_flow_end = ""
+
+    cur_dur = 0
+    cur_proc = ""
+    cur_title = ""
+    cur_start = ""
+    cur_end = ""
+
+    for b in raw_blocks:
+        proc = b.get("process", "")
+        title = b.get("title", "")
+        dur = b.get("duration_seconds", 0)
+        is_offline = (
+            proc in ("AFK", "System")
+            or b.get("is_gap")
+            or "sleep" in title.lower()
+            or "away from keyboard" in title.lower()
+        )
+
+        if is_offline or dur <= 0:
+            if cur_dur > longest_flow_dur:
+                longest_flow_dur = cur_dur
+                longest_flow_proc = cur_proc
+                longest_flow_title = cur_title
+                longest_flow_start = cur_start
+                longest_flow_end = cur_end
+            cur_dur = 0
+            cur_proc = ""
+        else:
+            if cur_proc and proc == cur_proc:
+                cur_dur += dur
+                cur_end = b.get("end", cur_end)
+            else:
+                if cur_dur > longest_flow_dur:
+                    longest_flow_dur = cur_dur
+                    longest_flow_proc = cur_proc
+                    longest_flow_title = cur_title
+                    longest_flow_start = cur_start
+                    longest_flow_end = cur_end
+                cur_dur = dur
+                cur_proc = proc
+                cur_title = title
+                cur_start = b.get("start", "")
+                cur_end = b.get("end", "")
+
+    if cur_dur > longest_flow_dur:
+        longest_flow_dur = cur_dur
+        longest_flow_proc = cur_proc
+        longest_flow_title = cur_title
+        longest_flow_start = cur_start
+        longest_flow_end = cur_end
+
+    # 4b. Longest continuous Unified Developer / AI Session
+    longest_dev_dur = 0
+    longest_dev_start = ""
+    longest_dev_end = ""
+    cur_dev_dur = 0
+    cur_dev_start = ""
+    cur_dev_end = ""
+
+    for b in raw_blocks:
+        proc = b.get("process", "")
+        title = b.get("title", "")
+        dur = b.get("duration_seconds", 0)
+        is_offline = (
+            proc in ("AFK", "System")
+            or b.get("is_gap")
+            or "sleep" in title.lower()
+            or "away from keyboard" in title.lower()
+        )
+        is_dev = is_dev_ai_activity(proc, title)
+
+        if is_offline or not is_dev:
+            # Allow brief glancing interruptions (<= 90s, like checking music or quick notes) without breaking the sprint
+            if not is_offline and dur <= 90 and cur_dev_dur > 0:
+                cur_dev_dur += dur
+                cur_dev_end = b.get("end", cur_dev_end)
+            else:
+                if cur_dev_dur > longest_dev_dur:
+                    longest_dev_dur = cur_dev_dur
+                    longest_dev_start = cur_dev_start
+                    longest_dev_end = cur_dev_end
+                cur_dev_dur = 0
+                cur_dev_start = ""
+                cur_dev_end = ""
+        else:
+            if cur_dev_dur == 0:
+                cur_dev_start = b.get("start", "")
+            cur_dev_dur += dur
+            cur_dev_end = b.get("end", "")
+
+    if cur_dev_dur > longest_dev_dur:
+        longest_dev_dur = cur_dev_dur
+        longest_dev_start = cur_dev_start
+        longest_dev_end = cur_dev_end
+
+    # 5. Wall-clock 10-minute micro buckets and 30-minute macro session buckets
+    bucket_switches = [0] * 144
+    bucket_vibe_switches = [0] * 144
+    bucket_active_sec = [0] * 144
+
+    macro_switches = [0] * 48
+    macro_vibe = [0] * 48
+    macro_active_sec = [0] * 48
+
+    for b in active_blocks:
+        s_m = parse_time_to_minutes(b.get("start", "00:00"))
+        dur_b = b.get("duration_seconds", 0)
+        b_idx = min(143, max(0, s_m // 10))
+        m_idx = min(47, max(0, s_m // 30))
+        bucket_active_sec[b_idx] += dur_b
+        macro_active_sec[m_idx] += dur_b
+
+    for i in range(1, len(active_blocks)):
+        prev = active_blocks[i - 1]
+        curr = active_blocks[i]
+        p_proc = prev.get("process", "")
+        p_title = prev.get("title", "")
+        c_proc = curr.get("process", "")
+        c_title = curr.get("title", "")
+        if (c_proc != p_proc or c_title != p_title):
+            s_m = parse_time_to_minutes(curr.get("start", "00:00"))
+            b_idx = min(143, max(0, s_m // 10))
+            m_idx = min(47, max(0, s_m // 30))
+            bucket_switches[b_idx] += 1
+            macro_switches[m_idx] += 1
+            if is_dev_ai_activity(p_proc, p_title) and is_dev_ai_activity(c_proc, c_title):
+                bucket_vibe_switches[b_idx] += 1
+                macro_vibe[m_idx] += 1
+
+    flow_time = 0
+    balanced_time = 0
+    thrashing_time = 0
+
+    for idx in range(144):
+        a_sec = bucket_active_sec[idx]
+        if a_sec < 30:
+            continue
+        # Normalize switch count to 10 minutes of active time
+        norm_rate = bucket_switches[idx] * (600.0 / a_sec)
+        is_vibe_bucket = (
+            bucket_switches[idx] > 0
+            and (bucket_vibe_switches[idx] >= bucket_switches[idx] * 0.35)
+        )
+
+        # 30-minute macro-session smoothing:
+        # If the 10m micro slice had a spike (e.g. debugging/testing), check if the 30m macro arc was focused
+        m_idx = idx // 3
+        m_sec = macro_active_sec[m_idx]
+        macro_rate = (macro_switches[m_idx] * (600.0 / m_sec)) if m_sec >= 120 else norm_rate
+        is_macro_vibe = (macro_switches[m_idx] > 0 and (macro_vibe[m_idx] >= macro_switches[m_idx] * 0.30))
+
+        if norm_rate <= 10.0:
+            flow_time += a_sec
+        elif norm_rate <= 35.0 or (is_vibe_bucket and norm_rate <= 50.0):
+            balanced_time += a_sec
+        elif (is_macro_vibe and macro_rate <= 35.0) or macro_rate <= 15.0:
+            # Micro spike happened inside a focused 30-minute macro session arc (e.g. prompt -> watch AI -> test)
+            balanced_time += a_sec
+        else:
+            thrashing_time += a_sec
+
+    total_assessed = flow_time + balanced_time + thrashing_time
+    is_vibe_dominant = (total_switches > 0 and vibe_switches >= total_switches * 0.35)
+
+    if total_assessed > 0:
+        flow_pct = round((flow_time / total_assessed) * 100.0, 1)
+        bal_pct = round((balanced_time / total_assessed) * 100.0, 1)
+        thrash_pct = round((thrashing_time / total_assessed) * 100.0, 1)
+    else:
+        flow_pct = 100.0 if switches_per_10m <= 10.0 else 0.0
+        bal_pct = 100.0 if (switches_per_10m <= 35.0 or (is_vibe_dominant and switches_per_10m <= 50.0)) else 0.0
+        thrash_pct = 100.0 if not (switches_per_10m <= 35.0 or (is_vibe_dominant and switches_per_10m <= 50.0)) else 0.0
+
+    # 6. Overall level classification (Vibe Coding Aware)
+    if switches_per_10m <= 10.0:
+        level = "Deep Flow State 🌊"
+        badge = "🌊 Deep Flow"
+        desc = "High cognitive immersion with minimal context-switching."
+    elif switches_per_10m <= 35.0 or (is_vibe_dominant and switches_per_10m <= 50.0):
+        if is_vibe_dominant:
+            level = "Active Vibe Coding Flow ⚡🤖"
+            badge = "⚡ Vibe Coding Flow"
+            desc = "Rapid, productive toolchain iteration (IDE, AI models, terminal, localhost)."
+        else:
+            level = "Balanced Focus ⚖️"
+            badge = "⚖️ Balanced Focus"
+            desc = "Steady, focused execution with purposeful task transitions."
+    elif switches_per_10m <= 38.0 and not is_vibe_dominant:
+        level = "High-Frequency Multitasking 🔀"
+        badge = "🔀 Multitasking"
+        desc = "Frequent context-switching; attention spread across multiple windows."
+    else:
+        level = "High Context-Thrashing ⚡"
+        badge = "⚡ Context-Thrashing"
+        desc = "Severe attention fragmentation and frantic task jumping."
+
+    longest_proc_disp = (
+        longest_flow_proc[:-4]
+        if longest_flow_proc.lower().endswith(".exe")
+        else longest_flow_proc
+    )
+
+    return {
+        "total_switches": total_switches,
+        "app_switches": app_switches,
+        "tab_switches": tab_switches,
+        "vibe_switches": vibe_switches,
+        "switches_per_10m": switches_per_10m,
+        "level": level,
+        "badge": badge,
+        "description": desc,
+        "flow_state_pct": flow_pct,
+        "balanced_pct": bal_pct,
+        "thrashing_pct": thrash_pct,
+        "longest_flow_session": {
+            "process": longest_proc_disp,
+            "title": longest_flow_title,
+            "duration_seconds": longest_flow_dur,
+            "formatted": format_duration(longest_flow_dur),
+            "start": longest_flow_start,
+            "end": longest_flow_end,
+        },
+        "longest_dev_session": {
+            "duration_seconds": longest_dev_dur,
+            "formatted": format_duration(longest_dev_dur),
+            "start": longest_dev_start,
+            "end": longest_dev_end,
+        },
+    }
+
+
 def distill_activity_data(
     raw_data: Dict[str, Any],
     tracker_config: TrackerConfig,
@@ -275,6 +662,7 @@ def distill_activity_data(
     closing_work_sessions.reverse()
 
     productive_work_seconds = max(0, total_screen_time - total_gaming_time)
+    fragmentation = compute_fragmentation_metrics(raw_blocks, total_screen_time)
 
     return {
         "date": target_date,
@@ -295,6 +683,7 @@ def distill_activity_data(
         "gaming_totals": gaming_totals,
         "timeline": condensed_timeline,
         "closing_work_sessions": closing_work_sessions,
+        "fragmentation": fragmentation,
     }
 
 
@@ -319,6 +708,25 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
         f"- Away From Keyboard (AFK / Screen Breaks): {afk_time}",
         "",
     ]
+
+    # Dedicated cognitive flow & attention fragmentation metrics
+    frag = distilled.get("fragmentation", {})
+    if frag and distilled.get("total_screen_time_seconds", 0) > 0:
+        l_sess = frag.get("longest_flow_session", {})
+        l_fmt = l_sess.get("formatted", "0m")
+        l_proc = l_sess.get("process", "None")
+        l_title = l_sess.get("title", "None")
+        if len(l_title) > 60:
+            l_title = l_title[:57] + "..."
+
+        lines.append("=== ⚡ COGNITIVE FLOW & ATTENTION FRAGMENTATION ===")
+        lines.append(f"- Attention State: {frag.get('level', 'N/A')}")
+        lines.append(f"- Switching Velocity: {frag.get('switches_per_10m', 0)} window switches / 10 active minutes")
+        lines.append(f"- Total Transitions: {frag.get('total_switches', 0)} switches ({frag.get('app_switches', 0)} app switches, {frag.get('tab_switches', 0)} tab glances)")
+        lines.append(f"- Cognitive Flow Distribution: {frag.get('flow_state_pct', 0)}% Deep Flow 🌊 │ {frag.get('balanced_pct', 0)}% Balanced ⚖️ │ {frag.get('thrashing_pct', 0)}% Thrashing ⚡")
+        lines.append(f"- Longest Unbroken Flow Block: {l_fmt} ({l_proc}: \"{l_title}\")")
+        lines.append(f"- Behavioral Summary: {frag.get('description', '')}")
+        lines.append("")
 
     # Dedicated morning launchpad closing work context
     if distilled.get("closing_work_sessions"):
@@ -370,6 +778,7 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
             "2. PRESERVE EXACT TIMESTAMPS: Always display exact timestamps [HH:MM - HH:MM] for every session, video, game, work block, and break.",
             "3. RESPECT OFFLINE GAPS: If the timeline indicates an 'Offline / Sleep Gap' (e.g. system power-off or sleep), DO NOT hallucinate that preceding activities (like browsing or Wikipedia) continued across the gap. Explicitly report that the system was offline or resting during those hours.",
             "4. GRANULAR CHRONOLOGY: Section 4 MUST be a comprehensive, step-by-step chronological itinerary covering EVERY distinct phase and session across the day from start to finish. DO NOT compress the day into just 3 broad bullets!",
+            "5. EVALUATE ATTENTION FRAGMENTATION & FLOW: Factually evaluate cognitive continuity using the 'COGNITIVE FLOW & ATTENTION FRAGMENTATION' metrics in Section 2 (Focus Score) and Section 9 (Attention Leaks). If context-switching is high (Context-Thrashing ⚡), note the cognitive friction and task-jumping. If switching velocity is low (Deep Flow 🌊), commend the unbroken focus and sustained immersion.",
             "",
             "Categorize all activities accurately across their whole routine:",
             "  - Deep Work & Code: Programming, writing, terminal operations, Antigravity IDE, architecture, software building.",
