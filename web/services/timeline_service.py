@@ -411,10 +411,28 @@ class TimelineService:
         if cur and cur["duration_seconds"] >= 20:
             merged.append(cur)
 
-        # Partition into session phases
-        phase_map: Dict[str, List[TimelineBlockSchema]] = {}
+        # Partition into session phases in strict chronological order
+        phases_list: List[SessionPhaseSchema] = []
+        current_phase_name: Optional[str] = None
+        current_phase_items: List[TimelineBlockSchema] = []
+        seen_phases = set()
+
         for item in merged:
-            phase_name = _get_phase_info(item["start"])
+            raw_phase = _get_phase_info(item["start"])
+            # If we crossed midnight after late-night sprint, keep post-midnight blocks at the end
+            if raw_phase == "🌙 Night & Pre-Dawn Hours (00:00 - 06:00)" and "🌙 Late-Night Sprint (21:00 - 24:00)" in seen_phases:
+                phase_name = "🌙 Post-Midnight & Pre-Dawn Sprint (00:00 - 06:00)"
+            else:
+                phase_name = raw_phase
+
+            seen_phases.add(phase_name)
+
+            if phase_name != current_phase_name:
+                if current_phase_items and current_phase_name:
+                    phases_list.append(SessionPhaseSchema(phase_name=current_phase_name, items=current_phase_items))
+                current_phase_name = phase_name
+                current_phase_items = []
+
             block_schema = TimelineBlockSchema(
                 start=item["start"],
                 end=item["end"],
@@ -427,10 +445,10 @@ class TimelineService:
                 is_game=item["is_game"],
                 is_gap=item["is_gap"],
             )
-            phase_map.setdefault(phase_name, []).append(block_schema)
+            current_phase_items.append(block_schema)
 
-        # Return ordered phases
-        phases_list = [SessionPhaseSchema(phase_name=p, items=items) for p, items in phase_map.items()]
+        if current_phase_items and current_phase_name:
+            phases_list.append(SessionPhaseSchema(phase_name=current_phase_name, items=current_phase_items))
 
         return TimelineResponseSchema(
             date=d_str,

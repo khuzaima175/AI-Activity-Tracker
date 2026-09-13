@@ -35,8 +35,9 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
     // --- Topbar Rendering ---
     if (topbarEl) {
       let dateOptions = `<option value="today" ${selectedDate === 'today' ? 'selected' : ''}>Today (Live)</option>`;
+      const todayDateStr = statusData?.date || (availableDates.length > 0 ? availableDates[0] : null);
       for (const d of availableDates) {
-        if (d !== 'today') {
+        if (d !== 'today' && d !== todayDateStr) {
           dateOptions += `<option value="${d}" ${selectedDate === d ? 'selected' : ''}>${d}</option>`;
         }
       }
@@ -126,9 +127,10 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
             sheet.id = 'mobileDateSheetRoot';
             document.body.appendChild(sheet);
           }
+          const todayDateStr = statusData?.date || (availableDates.length > 0 ? availableDates[0] : null);
           const dates = [
             { id: 'today', label: 'Today (Live)' },
-            ...availableDates.filter((d) => d !== 'today').map((d) => ({ id: d, label: d })),
+            ...availableDates.filter((d) => d !== 'today' && d !== todayDateStr).map((d) => ({ id: d, label: d })),
           ];
           sheet.innerHTML = `
             <div class="date-sheet-backdrop" id="closeDateSheetBackdrop"></div>
