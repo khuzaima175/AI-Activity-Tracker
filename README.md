@@ -20,6 +20,8 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
   - **Block Any Websites & URLs (`ignored_titles`)**: Completely drop matching browser tabs, domains, or website URLs with zero logging.
   - **Mask Sensitive Titles (`mask_titles`)**: Redacts banking and password managers to `[Protected <Keyword> Content]`.
   - **Custom Aliases (`custom_title_masks`)**: Map private websites, personal domains, or internal projects to custom labels (e.g. `"Doing Something Strange"`, `"Private Research"`), keeping real URLs, domains, and page titles 100% hidden from Gemini.
+- ⚡ **Context-Thrashing & Attention Fragmentation Index (Vibe Coding Aware)**: Calculates window/tab transition velocity normalized to 10-minute active blocks. Intelligently differentiates chaotic social media distraction from high-speed modern **Vibe Coding Flow** (rapid iterations between Cursor/Antigravity IDE, terminal, AI chatbots like Claude/ChatGPT, and localhost previews).
+- 🧬 **Unified AI Dev Arc & 30-Minute Macro-Session Smoothing**: Combines multi-tool engineering workflows into unbroken focus arcs and smooths out short testing/bug-hunting spikes across a 30-minute macro window.
 - 🧘 **Focus Guardian & Anti-Nuisance Filter**: Proactively monitors continuous distraction time on entertainment/social media during your core focus hours (e.g. 09:00 - 18:00) with automatic whitelisting for programming tutorials and technical creators (ThePrimeagen, Fireship, Karpathy, 3Blue1Brown).
 - 🚀 **Morning Launchpad (Next-Day Directives)**: Automatically extracts unfinished work files and end-of-day sessions to generate 3 low-friction startup directives for the following morning.
 - 🌉 **Late-Night Session Continuity Bridge**: Stitches sprints across midnight so `python main.py --status` (and `--hours <N>`) provides seamless continuity without resetting your session progress at 00:00.
@@ -57,6 +59,9 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
                                ▼ End of your day (e.g. 21:00)
 ┌─────────────────────────────────────────────────────────────┐
 │  TIER 2: The Data Distillation Engine                       │
+│  - Attention Fragmentation & Switching Velocity Calculation │
+│  - Vibe Coding Toolchain clustering (IDE, AI models, terms) │
+│  - 30-Minute Macro-Session Arc smoothing & Unified Dev Arc  │
 │  - Identifies wall-clock gaps (>= 5m) & logs sleep pauses   │
 │  - Classifies games (Factorio, Steam, Mortal Kombat)        │
 │  - Purges momentary micro-switches (< 15s accidental clicks)│
@@ -85,13 +90,13 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 ├── core/
 │   ├── sensory_engine.py       # Windows foreground & idle tracker (ctypes API)
 │   ├── storage.py              # Atomic JSON persistence, gap logging & recovery
-│   ├── distillation.py         # Noise filtering, gaming detection & prompt builder
+│   ├── distillation.py         # Noise filtering, gaming detection, fragmentation & prompt builder
 │   ├── auditor.py              # Gemini AI client with automatic model fallbacks
 │   ├── delivery.py             # Multi-channel dispatcher (inline CSS email, Toast)
 │   ├── guardian.py             # Focus Guardian anti-distraction monitor
 │   ├── tray.py                 # Optional Windows system tray icon (pystray)
 │   └── config.py               # Strongly typed configuration loader
-├── tests/                      # Full test suite (29 unit & lifecycle tests)
+├── tests/                      # Full test suite (42 unit & lifecycle tests, 100% pass)
 ├── data/                       # Local activity database (excluded from git)
 │   ├── temp_today.json         # Active day's live metrics
 │   ├── tracker.pid             # Daemon single-instance lock file
@@ -230,51 +235,71 @@ python main.py --daemon
 
 ```text
 ====================================================================
-📊 SILENT AUDITOR — REAL-TIME FOCUS STATUS (2026-09-12)
+📊 SILENT AUDITOR — REAL-TIME FOCUS STATUS (2026-09-13)
 ====================================================================
-🕒 Total Span: 2h 9m   │  💻 Active: 1h 59m (92%)   │  ☕ AFK: 9m (8%)
+🕒 Total Span: 5h 54m   │  💻 Active: 5h 34m (94%)   │  ☕ AFK: 20m (6%)
+
+--------------------------------------------------------------------
+⚡ ATTENTION FLOW & COGNITIVE STABILITY:
+--------------------------------------------------------------------
+  • Cognitive State:     Deep Flow State 🌊 (10.0 switches / 10m active)
+  • Context Transitions: 336 total switches (171 app switches, 165 tab glances)
+  • Flow Distribution:   66.1% Deep Flow 🌊 │ 30.0% Balanced ⚖️ │ 3.9% Thrashing ⚡
+  • Longest Flow Block:  55m in chrome (Home - NetMirror)
+  • Unified AI Dev Arc:  48m continuous AI & Engineering sprint [00:21 - 01:12]
 
 --------------------------------------------------------------------
 📈 REAL-TIME TIME ALLOCATION:
 --------------------------------------------------------------------
-  [█████░░░░░░░░░░░] 31.4%  Browsing & Research     (40m)
-  [████░░░░░░░░░░░░] 25.7%  Media & Streaming       (33m)
-  [███░░░░░░░░░░░░░] 17.6%  Gaming                  (22m)
-  [██░░░░░░░░░░░░░░] 14.1%  Code & Engineering      (18m)
-  [█░░░░░░░░░░░░░░░]  7.6%  Offline / Rest          (9m)
-  [█░░░░░░░░░░░░░░░]  3.3%  Utilities & Downloads   (4m)
+  [██████░░░░░░░░░░] 35.2%  Gaming                  (2h 5m)
+  [████░░░░░░░░░░░░] 27.9%  Media & Streaming       (1h 38m)
+  [████░░░░░░░░░░░░] 22.1%  Code & Engineering      (1h 18m)
+  [█░░░░░░░░░░░░░░░]  7.2%  Browsing & Research     (25m)
+  [█░░░░░░░░░░░░░░░]  5.7%  Offline / Rest          (20m)
+  [░░░░░░░░░░░░░░░░]  1.0%  Other / Apps            (3m)
+  [░░░░░░░░░░░░░░░░]  1.0%  Utilities & Downloads   (3m)
 
 --------------------------------------------------------------------
 📱 TOP APPLICATIONS & NOTABLE SESSIONS:
 --------------------------------------------------------------------
 
-  • chrome (1h 19m total)
-      ├─  16m: ChatGPT: Chat, Work, Create & Code with AI
-      ├─  11m: I Put GPT-6 Astra Through the Ultimate Test (Unexpected!) | YouTube
-      ├─   9m: Home - NetMirror
-      ├─   6m: Australian cricket team in England in 1948 - Wikipedia
-      ├─   4m: Sohail Afridi Reached Islamabad, Rare Scenes After The Landing...
-      └─  + 65 quick glance tabs (< 1m each, 24m total)
+  • factorio (2h 2m total)
+      └─ 2h 2m: Factorio: Space Age 2.0.7
 
-  • factorio (16m total)
-      └─  16m: Factorio: Space Age 2.0.7
+  • chrome (1h 45m total)
+      ├─  57m: Home - NetMirror
+      ├─   7m: HOW I DESTROY EVERY SYLAS WITH IRELIA (100% WINRATE) | YouTube
+      ├─   5m: YouTube
+      ├─   4m: 📔 Daily Life Chronicle & Focus Audit — 2026-09-13 (7.2/10) - khuzaima...
+      ├─   2m: 📔 Daily Life Chronicle & Focus Audit — 2026-09-12 (7.6/10) - khuzaima...
+      ├─   1m: knowledge pronunciation - Google Search
+      ├─   1m: LLM Leaderboard - Best Text & Chat AI Models Compared
+      └─  + 53 quick glance tabs (< 1m each, 25m total)
 
-  • Antigravity IDE (15m total)
-      ├─   4m: AI activity Tracker - Antigravity IDE - main.py
-      ├─   4m: AI activity Tracker - Antigravity IDE - delivery.py
-      └─  + 5 quick glance tabs (< 1m each, 3m total)
+  • Antigravity IDE (1h 17m total)
+      ├─  11m: AI activity Tracker - Antigravity IDE - FEATURE_EXPLAINER_AND_LEARNIN...
+      ├─  10m: AI activity Tracker - Antigravity IDE - AGENT_HANDOVER_AND_CHANGELOG.md
+      ├─   9m: AI activity Tracker
+      ├─   7m: AI activity Tracker - Antigravity IDE - sensory_engine.py
+      ├─   7m: AI activity Tracker - Antigravity IDE - Walkthrough
+      ├─   7m: AI activity Tracker - Antigravity IDE - Implementation Plan
+      ├─   4m: AI activity Tracker - Antigravity IDE - CORE_ARCHITECTURE_AND_FEATURE...
+      └─  + 18 quick glance tabs (< 1m each, 18m total)
 
 --------------------------------------------------------------------
 🕒 CHRONOLOGICAL TIMELINE (Clean Flow with Exact Times):
 --------------------------------------------------------------------
-  [11:18 - 11:22] (  3m)  🌐  chrome: List of sports figures considered the greatest - Wikipedia
-  [11:22 - 11:28] (  6m)  🌐  chrome: Australian cricket team in England in 1948 - Wikipedia
-  [11:28 - 11:29] (  1m)  📺  chrome: Home - NetMirror
-  [12:33 - 12:35] (  2m)  ⚙️  fdm: Free Download Manager
-  [12:35 - 12:36] (  1m)  ⚙️  ApplicationFrameHost: Settings
-  [12:38 - 12:38] ( 20s)  🎮  chrome: pShare - Download Mortal Kombat [DODI Repack] torrent
-  [12:39 - 12:50] ( 11m)  📺  chrome: I Put GPT-6 Astra Through the Ultimate Test | YouTube
-  [12:51 - 12:52] (  1m)  💻  Antigravity IDE: AI activity Tracker - delivery.py
+  [11:41 - 11:42] ( 45s)  💻  Antigravity IDE: AI activity Tracker - distillation.py
+  [11:42 - 11:42] ( 40s)  💻  Antigravity IDE: AI activity Tracker - test_fragmentation.py
+  [11:43 - 11:43] ( 55s)  💻  Antigravity IDE: AI activity Tracker - CORE_ARCHITECTURE_AND_...
+  [11:44 - 11:45] ( 55s)  📺  chrome: Coke Studio Season 8| Tajdar-e-Haram| Atif Aslam | YouTube
+  [11:48 - 11:49] (  3m)  ☕  Away From Desk / Rest Break
+  [11:49 - 11:51] (  2m)  💻  Antigravity IDE: AI activity Tracker - Walkthrough
+  [11:52 - 12:01] (  8m)  💻  Antigravity IDE: AI activity Tracker - FEATURE_EXPLAINER_AND_...
+  [12:04 - 12:05] ( 30s)  🌐  chrome: LLM Leaderboard - Best Text & Chat AI Models Compared
+  [12:12 - 12:12] ( 20s)  🌐  Peace: Peter's Equalizer APO Configuration Extension (Peace) 1.6...
+  [12:17 - 12:18] (  1m)  🔒  chrome: [Protected Bank Content]
+  [12:18 - 12:22] (  3m)  💻  Antigravity IDE: AI activity Tracker - CORE_ARCHITECTURE_AND_...
 ====================================================================
 ```
 
@@ -291,7 +316,7 @@ python main.py --daemon
 
 ## 🧪 Running Tests
 
-To run the automated unit and end-to-end test suite:
+To run the automated unit and end-to-end test suite (42 offline unit tests passing in ~0.20s):
 ```bash
 python -m unittest discover -s tests -p "test_*.py"
 ```
