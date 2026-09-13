@@ -16,13 +16,14 @@
 8. [Feature 7: Executive CLI Dashboard (`--status`)](#-feature-7-executive-cli-dashboard---status)
 9. [Feature 8: Robust Single-Instance PID Locking & Fast Shutdown](#-feature-8-robust-single-instance-pid-locking--fast-shutdown)
 10. [Feature 9: "Context-Thrashing" & Attention Fragmentation Index](#-feature-9-context-thrashing--attention-fragmentation-index)
-11. [Debugging, Testing & Verification Playbook](#-debugging-testing--verification-playbook)
+11. [Feature 10: Reactive Local-First Web Platform, "Alive Layer" & Mobile UX](#-feature-10-reactive-local-first-web-platform-alive-layer--mobile-ux)
+12. [Debugging, Testing & Verification Playbook](#-debugging-testing--verification-playbook)
 
 ---
 
 ## 🏛️ Architectural Overview
 
-The application follows an offline-first **3-Tier Pipeline**:
+The application follows an offline-first **4-Tier Pipeline**:
 
 ```mermaid
 flowchart TD
@@ -54,6 +55,14 @@ flowchart TD
         N -->|Windows Toast| P[Desktop Toast Notification]
         N -->|Saved Markdown| Q[daily_logs/report_YYYY-MM-DD.md]
         N -->|Archive Day Data| R[data/archive/activity_YYYY-MM-DD.json]
+    end
+
+    subgraph TIER 4: Reactive Web Platform & Mobile Experience
+        D -->|SSE Push /api/v1/stream| S[FastAPI Backend: web/server.py]
+        S -->|Live rAF EventSource| T[web/static: Alive Layer & Virtualized Timeline]
+        T -->|Zero-Build Static Edge| U[Vercel Deployment: vercel.json]
+        D -.->|Distilled Snapshot Sync| V[(Supabase Cloud Postgres)]
+        V -.->|Cloud TransportAdapter| T
     end
 ```
 
@@ -309,10 +318,72 @@ Renders a live card in the CLI dashboard:
 
 ---
 
+## 🌐 Feature 10: Reactive Local-First Web Platform, "Alive Layer" & Mobile UX
+
+### Problem It Solves
+Command-line tools (`--status`, `--audit-now`) are robust for terminal power-users, but they lack visual spatialization. An executive cannot intuitively glance at a terminal and perceive:
+1. When during the 24-hour biological cycle their attention was fragmented vs continuous.
+2. How application durations relate proportionally across categories.
+3. The exact timeline of sessions without massive scrolling.
+Furthermore, traditional web dashboards built with bloated frameworks (Next.js/React, Tailwind) introduce build friction, heavy NPM dependency trees, and generic "AI-generated" aesthetics (translucent glassmorphism, rainbow gradient accent strips, and stark white scrollbars).
+
+### Technical Implementation
+
+#### 1. FastAPI Async Server & SSE Live Streaming ([web/server.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/server.py))
+The local daemon exposes a high-performance, non-blocking ASGI web server at `http://127.0.0.1:8420`:
+- **Server-Sent Events (`GET /api/v1/stream`)**: Broadcasts a live JSON payload every second containing the foreground application, sanitized window title, AFK state, and timestamp:
+  ```json
+  {"type": "tick", "process": "Code.exe", "title": "metrics_card.js - Activity Tracker", "is_afk": false}
+  ```
+- **REST Endpoints**:
+  - `GET /api/v1/status`: Comprehensive daily aggregates, category breakdown, top apps, and cognitive stability.
+  - `GET /api/v1/status/dates`: Fast directory index of available historical archive dates.
+  - `GET /api/v1/timeline/{date}`: Hierarchical chronological session stream grouped into biological day phases.
+  - `GET /api/v1/audit/{date}`: Rendered Markdown executive audit and focus score.
+  - `POST /api/v1/audit/trigger`: Asynchronous execution of Gemini distillation and multi-channel dispatch.
+
+#### 2. The "Alive Layer" Mathematical Visualizations
+- **48px Biological Day Activity Ribbon ([day_ribbon.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/day_ribbon.js))**:
+  - Operates on a 24-hour biological window starting at $04:00\text{ AM}$ ($14,400\text{s}$) to avoid unnatural midnight splits.
+  - Coordinates computed strictly via relative seconds:
+    $$\text{left}\% = \frac{\text{startSec} - 14400}{86400} \times 100\%$$
+    $$\text{width}\% = \max\left(\frac{\text{durationSec}}{86400} \times 100\%, 0.25\%\right)$$
+  - **Hatched Gaps**: Offline periods ($\ge 5\text{m}$) and system sleep render with diagonal striped CSS patterns.
+  - **Now Marker Affordance**: Displays the exact current minute with a pulsing glow, hover tooltip, 1px vertical hairline traversing down through the axis, and an unrecorded future region (`.day-ribbon-future`) tinted ~2% lighter (`rgba(255, 255, 255, 0.02)`) to distinguish unrecorded time from offline gaps.
+  - **Mobile 3-Tick Axis**: Drops intermediate ticks (`08:00`, `16:00`, etc.) below $480\text{px}$, maintaining clean milestone ticks (`04:00`, `12:00`, `04:00`).
+
+- **120° Radial Focus Stability Gauge ([metrics_card.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/metrics_card.js))**:
+  - Implements SVG circle stroke geometry:
+    $$\text{Circumference } C = 2\pi r = 2\pi(36) \approx 226.19\text{px}$$
+    $$\text{Arc Length } L = \frac{120^\circ}{360^\circ} \times C \approx 75.40\text{px}$$
+    $$\text{stroke-dashoffset} = L \times (1 - \text{scoreRatio})$$
+  - Renders alongside a switching velocity counter and tinted Lucide status chips (`scale` for Balanced Focus, `activity` for Flow, `zap-off` for Thrashing).
+
+- **7-Day Dynamic Trend Sparklines ([metrics_card.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/metrics_card.js))**:
+  - Normalizes 7-point numeric arrays into coordinate pairs bounded by a $60\text{px} \times 20\text{px}$ SVG viewBox with $2\text{px}$ padding.
+
+#### 3. Virtualized 40-Row Chronological Stream ([timeline_stream.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/timeline_stream.js))
+- Employs an `IntersectionObserver` sentinel to paginate large days (180+ sessions) in 40-row increments.
+- **Scroll Retention & Jump to Now**: Retains exact scroll coordinates across state changes and locks smooth scrolling to `wrapper.scrollHeight` without mid-flight cancellation from background SSE ticks.
+- **Density Toggles**: Instant CSS class switching between `comfortable` (34px rows) and `compact` (26px rows).
+
+#### 4. Mobile First Responsive Shell ([layout.css](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/css/layout.css))
+- **48px Compact Topbar**: Automatically shortens brand title to `"Silent Auditor"` on $\le 640\text{px}$ viewports.
+- **Slide-Up Bottom-Sheet Date Picker**: Replaces truncated native select dropdowns with a touch-friendly bottom sheet.
+- **56px Fixed Bottom Navigation**: Desktop footer statusbar collapses into an app-style bottom navigation bar (Today, Timeline, Reports, Settings) with safe-area inset support and scroll clearance.
+- **Full Keyboard Accessibility (A11y)**: Ribbon segments and category rows provide `tabindex="0"`, `role="button"`, `aria-label`, `aria-pressed`, and `2px` accent focus rings (`:focus-visible`).
+
+#### 5. Local-First Cloud Bridge ([api.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/api.js) & [vercel.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/vercel.json))
+- The frontend operates with zero build steps (Vanilla HTML5, CSS3, ES6 modules, self-hosted Inter fonts, and Lucide SVG sprite).
+- `vercel.json` provides clean path rewrites for static edge hosting.
+- `TransportAdapter` detects `localhost` vs remote hostnames, querying local FastAPI endpoints on desktop or Supabase Postgres in cloud environments.
+
+---
+
 ## 🧪 Debugging, Testing & Verification Playbook
 
 ### 1. Running the Automated Test Suite
-The repository includes 42 isolated offline unit tests covering the sensory engine, storage, distillation, gaming detection, guardian, lifecycle, and attention fragmentation:
+The repository includes **61 isolated offline unit & static contract tests** covering the sensory engine, storage, distillation, gaming detection, guardian, web server, design tokens, and accessibility contracts:
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py"
@@ -320,7 +391,7 @@ python -m unittest discover -s tests -p "test_*.py"
 
 Expected output:
 ```text
-Ran 42 tests in ~0.20s
+Ran 61 tests in ~0.40s
 OK
 ```
 
@@ -331,18 +402,24 @@ To inspect the active day's live metrics:
 Get-Content data\temp_today.json | ConvertFrom-Json | Select-Object date, total_tracked_seconds, afk_seconds
 ```
 
-### 3. Checking the Real-Time Executive Dashboard
+### 3. Launching the Web Dashboard
+```powershell
+# Starts the background daemon and mounts the web application at http://localhost:8420
+python main.py --web
+```
+
+### 4. Checking the Real-Time Executive CLI View
 ```powershell
 python main.py --status
 ```
 
-### 4. Forcing an Immediate AI Audit & Dispatch
+### 5. Forcing an Immediate AI Audit & Dispatch
 To trigger an immediate distillation and send an email report to `REPORT_EMAIL_TO`:
 ```powershell
 python main.py --audit-now
 ```
 
-### 5. Checking Background Daemon Status
+### 6. Checking Background Daemon Status
 ```powershell
 # Check running PID
 Get-Content data\tracker.pid
@@ -351,7 +428,7 @@ Get-Content data\tracker.pid
 Get-Process -Id (Get-Content data\tracker.pid)
 ```
 
-### 6. Managing the Background Daemon
+### 7. Managing the Background Daemon
 - **Start Daemon Windowless**: Double-click `launch_tracker.vbs` or run:
   ```powershell
   wscript //nologo launch_tracker.vbs

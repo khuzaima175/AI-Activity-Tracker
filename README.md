@@ -37,11 +37,17 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
   9. 🧭 Coach's Reflections & Morning Launchpad (Wins, Attention Leaks, and 3 Next-Day Directives)
 - 📬 **Bulletproof Email Dispatch**: Renders high-compatibility XHTML tables with dynamic inline CSS, ensuring perfect readability on Gmail Desktop, Gmail Mobile, Outlook, and Apple Mail with zero invisible text.
 - 🛡️ **Next-Boot Crash Recovery**: If your PC shuts down abruptly or loses power, the tracker flushes locally in <10ms. On next boot, it automatically audits yesterday's un-audited activity, sends your report, and archives the day cleanly.
+- 🌐 **Linear-Grade Web Dashboard & Mobile Platform**: Complete local & cloud web interface inspired by Linear, Vercel, and Raycast (`http://localhost:8420` via `python main.py --web`).
+  - **The "Alive Layer"**: 48px Biological Day Activity Ribbon with live "Now" hairline, 120° Radial Focus & Cognitive Stability Gauge, 7-day trend sparklines, and interactive Category Allocation bar.
+  - **40-Row Virtualized Timeline**: IntersectionObserver chunking, density toggles (Comfortable vs Compact), category filtering, and "Jump to Now" smooth navigation.
+  - **Mobile-First Responsive UX ($\le 640\text{px}$)**: 48px header with "Silent Auditor" compact brand, slide-up bottom-sheet date picker, and 56px fixed native app bottom navigation bar.
+  - **Zero-Latency Live Stream**: Server-Sent Events (SSE) active window stream with debounced rAF batching.
+  - **Cloud-Ready Deployment**: Preconfigured `vercel.json` for zero-build static edge hosting, paired with a dual `local`/`cloud` `TransportAdapter` in `web/static/js/api.js` ready for Supabase sync.
 - 🪟 **Windowless Background Daemon**: Starts invisibly on Windows boot with 0 flashing console windows via `launch_tracker.vbs`.
 
 ---
 
-## 🏗️ 3-Tier Architecture
+## 🏗️ 4-Tier Full-Stack Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -71,12 +77,22 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
                                │
                                ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  TIER 3: Gemini Cognitive Synthesis (The Daily Coach)       │
+│  TIER 3: Gemini Cognitive Synthesis & Dispatch              │
 │  - Interprets your full day semantically in 1 single call   │
 │  - Primary model: gemini-3.5-flash-lite (fast & robust)     │
 │  - Evaluates Focus Score & categorizes work vs recreation   │
 │  - Catalogs media, gaming, code & research with timestamps  │
 │  - Dispatches to Email (Resend), Windows Toast, Markdown    │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+                               ▼ Live & On-Demand (`--web`)
+┌─────────────────────────────────────────────────────────────┐
+│  TIER 4: The Reactive Web Platform & Mobile Experience      │
+│  - FastAPI Local Server with Server-Sent Events (SSE)       │
+│  - "Alive Layer" Visualizations: Day Ribbon, Gauge, Spark   │
+│  - Virtualized 40-row chronological stream with filtering   │
+│  - Mobile Web Shell with bottom sheet & native tab bar      │
+│  - Zero-build Vercel edge deployment & Supabase Transport   │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -96,13 +112,34 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 │   ├── guardian.py             # Focus Guardian anti-distraction monitor
 │   ├── tray.py                 # Optional Windows system tray icon (pystray)
 │   └── config.py               # Strongly typed configuration loader
-├── tests/                      # Full test suite (42 unit & lifecycle tests, 100% pass)
+├── web/                        # Tier 4: Reactive Web Dashboard & Services
+│   ├── server.py               # FastAPI backend with SSE streaming (/api/v1/stream)
+│   ├── services/
+│   │   └── timeline_service.py # Phase classification, session deduplication & gap analysis
+│   └── static/                 # Zero-build pure vanilla ES6 web client
+│       ├── index.html          # Semantic HTML5 dashboard shell
+│       ├── icons.svg           # Scalable Lucide icon sprite
+│       ├── css/
+│       │   ├── tokens.css      # Design tokens (colors, dark scrollbars, shadows)
+│       │   ├── layout.css      # Balanced 2-row layout, mobile media queries (<=640px)
+│       │   └── components.css  # Day Ribbon, Radial Gauge, Cards, Bottom Sheet
+│       ├── js/
+│       │   ├── app.js          # App orchestrator, SSE subscription & rAF batching
+│       │   ├── api.js          # Dual local/cloud TransportAdapter
+│       │   ├── state.js        # Pub/sub reactive store
+│       │   ├── icons.js        # Zero-dependency Lucide SVG icon engine
+│       │   └── components/     # Day ribbon, metrics, timeline, nav, settings
+│       └── fonts/              # Self-hosted Inter variable font files
+├── tests/                      # Full test suite (61 unit & static contract tests, 100% pass)
+│   ├── test_web_static.py      # Contract tests for design tokens, components & a11y
+│   └── ...                     # Sensory, distillation, storage, and recovery tests
 ├── data/                       # Local activity database (excluded from git)
 │   ├── temp_today.json         # Active day's live metrics
 │   ├── tracker.pid             # Daemon single-instance lock file
 │   └── archive/                # Archived past days
 ├── daily_logs/                 # Generated daily Markdown reports (report_YYYY-MM-DD.md)
-├── main.py                     # Central CLI controller & executive dashboard
+├── main.py                     # Central CLI controller, daemon & web runner (--web)
+├── vercel.json                 # Vercel zero-build static edge configuration
 ├── setup_autostart.py          # Configures silent boot shortcut in shell:startup
 ├── create_desktop_shortcuts.py # Generates handy one-click desktop shortcuts
 ├── launch_tracker.vbs          # Invisible background launcher (0 console windows)
@@ -213,7 +250,10 @@ python setup_autostart.py
 
 ### CLI Commands
 ```bash
-# Check today's logged metrics and exact chronological timeline
+# Launch the Linear-grade web dashboard & SSE live stream
+python main.py --web
+
+# Check today's logged metrics and exact chronological timeline in terminal
 python main.py --status
 
 # Force an immediate Gemini audit and send to email
@@ -225,9 +265,40 @@ python main.py --test-delivery
 # Run with interactive System Tray icon
 python main.py --tray
 
-# Run standard background daemon
+# Run standard background daemon (silent)
 python main.py --daemon
 ```
+
+---
+
+## 🌐 Linear-Grade Web Dashboard & Mobile Platform
+
+The system includes a production-grade, local-first web application designed with the restrained surface discipline of **Linear**, **Vercel**, and **Raycast**, paired with a dynamic **"Alive Layer"** of data-driven visualizations.
+
+### 🖥️ 1. Launching Locally
+To start the web server alongside the background tracker:
+```bash
+python main.py --web
+```
+Open your browser to: **`http://localhost:8420`** (or `http://127.0.0.1:8420`).
+
+### 📱 2. Viewing Live on Mobile (Local Wi-Fi)
+You can view your real-time dashboard on your phone right now without deploying anything:
+1. Find your PC's local IP address (`ipconfig` in PowerShell, e.g. `192.168.1.15`).
+2. Open Safari or Chrome on your phone: `http://192.168.1.15:8420`.
+3. The dashboard connects via Server-Sent Events (SSE) with live `● Live` status updates every second.
+4. Tap **"Add to Home Screen"** on your mobile browser to run it as a full-screen, native-feeling mobile app.
+
+### 🎨 3. The "Alive Layer" Visualizations
+- **48px Biological Day Activity Ribbon**: A continuous 24-hour horizontal track (04:00 AM $\to$ 04:00 AM) rendering every active block, hatched offline gaps, a live pulsating "Now" marker with an axis hairline, and a ~2% lighter future region. Clicking or focusing any segment smoothly scrolls to the matching session in the timeline.
+- **120° Radial Focus & Cognitive Stability Gauge**: Real-time attention stability score paired with a switching velocity meter (switches / 10 min) and tinted Lucide status chips (`Balanced Focus`, `Deep Flow`, `Thrashing`).
+- **7-Day Trend Sparklines**: SVG trendlines plotted dynamically across all 4 top KPI cards.
+- **Interactive Category Allocation Bar**: Stacked proportional bar chart and category breakdown with keyboard accessibility and click-to-filter timeline drilldown.
+- **40-Row Virtualized Timeline**: Linear-density stream with phase dividers, Comfortable vs Compact density toggles, popover app inspect menus, and smooth "Jump to Now" scroll anchoring.
+
+### ☁️ 4. Cloud Deployment (Vercel & Supabase)
+- **Vercel Static Edge**: The web frontend lives in `web/static/` and is 100% vanilla ES6/CSS/HTML with self-hosted fonts and inline SVG icons—requiring zero build step and zero Node dependencies. Deploy instantly using the preconfigured [vercel.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/vercel.json).
+- **Supabase Cloud Sync**: The local engine acts as the data producer (tracking Win32 foreground windows locally) and can push distilled session snapshots to Supabase Postgres. The web client's built-in `TransportAdapter` in [api.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/api.js) automatically switches between `local` REST/SSE and `cloud` Supabase queries depending on the hostname.
 
 ---
 

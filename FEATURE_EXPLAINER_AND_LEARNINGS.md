@@ -21,7 +21,9 @@
 8. [⏱️ Retroactive AFK Attribution (Zero "Ghost Work")](#8-⏱️-retroactive-afk-attribution-zero-ghost-work)
 9. [🧘 Focus Guardian & Creator Whitelisting](#9-🧘-focus-guardian--creator-whitelisting)
 10. [📧 Bulletproof Dark-Mode Email CSS Inlining](#10-📧-bulletproof-dark-mode-email-css-inlining)
-11. [🧠 The Bug Clue & Memory Bank](#-the-bug-clue--memory-bank-keep-this-for-future-projects)
+11. [🎨 The "Alive Layer" vs "AI-Dashboard Clichés"](#11-🎨-the-alive-layer-vs-ai-dashboard-clichés)
+12. [☁️ The Client-Server Reality: PC Daemon vs Mobile Web Viewer](#12-☁️-the-client-server-reality-pc-daemon-vs-mobile-web-viewer)
+13. [🧠 The Bug Clue & Memory Bank (Clues 1 to 10)](#-the-bug-clue--memory-bank-keep-this-for-future-projects)
 
 ---
 
@@ -316,3 +318,90 @@ Here are real bugs, why they happen, and the exact clues to remember them when w
 ### 🧩 Bug Clue 7: Midnight Rollover Deadlock (The Activity Dropping Bug)
 * **What Happened**: The tracker daemon ran overnight. At 00:00, `record_activity` saw `date != today_str`. It tried to trigger a day audit, but if network failed or rate limits hit, `date` stayed as yesterday's date. Every subsequent tick for the rest of the day returned early, silently dropping all tracking!
 * **The Clue / Fix**: In background daemons with date transitions, **make day rollover self-healing**. Even if an external audit callback fails, always archive the concluded day's data and update the in-memory date to today's date so subsequent ticks keep recording.
+
+---
+
+### 🧩 Bug Clue 8: The 1-Second SSE Tick Sentinel Trap (The "Jumping Scrollbar" Bug)
+* **What Happened**: You click "Jump to Now" in the chronological timeline. The list smoothly scrolls down to the latest sessions at the bottom... and then half a second later, snaps right back to the top!
+* **Why it Happens**: The backend Server-Sent Events (SSE) stream broadcasts an active window tick every $1.0\text{s}$. The timeline component was subscribed to all store updates without checking which keys changed. Every second, when `active_window.timestamp` updated, the component destroyed and recreated `containerEl.innerHTML = ...`. In the middle of the smooth-scroll animation, the browser element was wiped out from under it, canceling the scroll interpolation and snapping `scrollTop` back to 0!
+* **The Clue / Fix**: In pub/sub reactive stores with high-frequency streaming events (like 1-second ticks), **always memoize component rendering**! Compare whether the state slices your component actually needs (e.g. `timelineData`, `activeCategoryFilter`, `density`) actually changed:
+  ```javascript
+  // Only re-render if the timeline data or filter actually changed:
+  if (timelineData === lastTimelineData && activeCategoryFilter === lastFilter && density === lastDensity) {
+    return; // Ignore 1s active_window ticks!
+  }
+  ```
+
+---
+
+### 🧩 Bug Clue 9: The CSS Flexbox Min-Height Trap (The 5,000px Scroll Blowout)
+* **What Happened**: You place an `overflow-y: auto` scroll container inside a flex column or CSS grid row. Instead of scrolling with a neat 560px scrollbar, the container refuses to scroll and blows the entire website out to 6,000px tall, creating a massive black void!
+* **Why it Happens**: In CSS flexbox, flex children default to `min-height: auto`! The browser calculates `min-height` based on the child's unbounded content height, completely overriding `overflow-y: auto`.
+* **The Clue / Fix**: Whenever you want an element inside a flex parent to scroll, **you must explicitly set `min-height: 0`** on the flex item:
+  ```css
+  .flex-column-wrapper {
+    display: flex;
+    flex-direction: column;
+    min-height: 0; /* Unlocks internal overflow scrolling! */
+  }
+  .scrollable-child {
+    flex: 1;
+    overflow-y: auto;
+    max-height: calc(560px - 56px);
+  }
+  ```
+
+---
+
+### 🧩 Bug Clue 10: Mobile Flex Wrap Collision (Split Text & Broken Numbers)
+* **What Happened**: On a narrow 390px mobile phone screen, the Category Allocation card looked scrambled: "Code &" appeared on line 1 next to "2h", while "Engineering" appeared on line 2 next to "3m 26.6%"!
+* **Why it Happens**: In a flex row with a text label on the left and numeric durations on the right, flex items default to `min-width: auto`. Without an explicit `min-width: 0` on the text wrapper, CSS flexbox refuses to shrink or truncate the text with an ellipsis. The text wraps mid-sentence, colliding with the numbers!
+* **The Clue / Fix**: When building two-column tabular list items that contain dynamic text and numbers:
+  ```css
+  .list-left {
+    min-width: 0;      /* Mandatory for text-overflow to activate in flexbox */
+    flex: 1;
+  }
+  .list-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis; /* Truncates cleanly with ... instead of breaking */
+  }
+  .list-right {
+    flex-shrink: 0;    /* Prevents numbers from ever being crushed or wrapped */
+    white-space: nowrap;
+  }
+  ```
+
+---
+
+## 11. 🎨 The "Alive Layer" vs "AI-Dashboard Clichés"
+
+### The Real Problem (Why Most Modern Dashboards Look "Fake")
+When an LLM generates a dashboard in a single pass, it almost always relies on the same three visual clichés:
+1. **Gradient Accent Strips**: Tacking a cyan-to-purple gradient border on top of every card.
+2. **Glassmorphism Everywhere**: Applying `backdrop-filter: blur(16px)` and translucent backgrounds everywhere, which kills mobile GPU frame rates and looks muddy.
+3. **Stark White Browser Scrollbars**: Leaving default Windows scrollbars untouched, creating glaring white bars inside sleek dark-mode interfaces.
+
+Real products (Linear, Vercel, Stripe, Raycast) **never do this**. They use:
+* **Restrained Surface Discipline**: Deep `#0B0B0D` canvas, solid `#141417` card backgrounds, and crisp `#1C1C20` micro-borders.
+* **The "Alive Layer"**: Instead of decorative gradients, the visual interest comes directly from **data-driven mathematics**:
+  - **48px Biological Day Activity Ribbon**: Visualizes the entire 24-hour arc from 04:00 AM to 04:00 AM (+1) with hatched offline gaps, a live "Now" hairline, and an unrecorded future region.
+  - **120° Radial Focus Stability Gauge**: Math-driven SVG circle geometry mapping cognitive stability score to an arc.
+  - **7-Point Trend Sparklines**: Dynamic SVG polyline trends on every metric card.
+
+---
+
+## 12. ☁️ The Client-Server Reality: PC Daemon vs Mobile Web Viewer
+
+### Why Can't the Tracker Just Run 100% on Vercel or in the Cloud?
+* Windows security will **never let a website on the internet spy on what programs you have open**.
+* Only code running natively on your PC (calling `win32gui.GetForegroundWindow()`) has permission to know that you are typing in VS Code or gaming in Factorio.
+* Therefore, the **Daemon (the Producer)** must run on your PC.
+* But the **Dashboard (the Viewer)** can be deployed to Vercel and viewed on your phone!
+
+### How Supabase Bridges the Gap:
+1. **Your PC (Producer)**: Records your sessions locally in SQLite / JSON with 0% CPU.
+2. **Heartbeat Sync**: Every 10–15 minutes (or on day rollover), your PC daemon uploads a lightweight summary (~10 KB JSON) to a Supabase Postgres table.
+3. **Your Phone (Viewer)**: Opens your Vercel URL, queries Supabase, and displays your full interactive dashboard anywhere in the world!
+
