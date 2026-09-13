@@ -192,12 +192,28 @@
   - Added comprehensive test suite in [tests/test_fragmentation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_fragmentation.py) (8 tests covering pure flow, rapid thrashing, AFK exclusion, high-speed vibe coding at 35 switches/10m, and prompt integration).
 - **Files Modified**: [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py), [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [tests/test_fragmentation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_fragmentation.py).
 
+#### 17. Professional Web Dashboard & Distilled Supabase Cloud Sync
+- **Goal/Problem**: Modernize The Silent AI Daily Auditor into a local-first, interactive web ecosystem with real-time SSE streaming and an optional quota-protected cloud sync layer, without freezing FastAPI with blocking Win32 ctypes calls or destroying the Supabase free tier.
+- **How It Was Solved**:
+  - Implemented thread-safe `SSEBroadcastHub` bridging `SensoryEngine` background worker thread with FastAPI's `asyncio` event loop via `loop.call_soon_threadsafe()`.
+  - Built `TimelineService` with Windows `os.replace` lock-contention resilience (handling `PermissionError` and `JSONDecodeError` by falling back to in-memory snapshots).
+  - Built pure Vanilla HTML5 + modern CSS custom property tokens + modular ES6 JavaScript frontend (0 node_modules, 0 npm dependencies, zero build steps).
+  - Features real-time hero cards, live active foreground banner with pulsing indicator, Cognitive Stability card (Attention Fragmentation Index, Vibe Flow badges, switches/10m velocity, multi-segment flow bar), Category Allocation progress bars, Top Applications breakdown, and chronological session phase stream.
+  - Implemented slide-in Executive Audit Report drawer with client-side markdown formatting and one-click markdown copy.
+  - Implemented `core/cloud_sync.py` and `web/supabase/schema.sql` syncing ONLY distilled macro-sessions (~20-40 rows/day) and 1 daily chronicle row (< 365 rows/year) with offline-resilient queuing in `data/pending_sync.json`.
+  - Added `--web` standalone option, daemon thread web server auto-launch, "Open Web Dashboard" menu item in system tray, and `start_auditor.bat`.
+  - Added comprehensive test suite in [tests/test_web_api.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_web_api.py).
+- **Files Modified**: [requirements.txt](file:///g:/Important%20Projects/AI%20activity%20Tracker/requirements.txt), [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [core/tray.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/tray.py), [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [start_auditor.bat](file:///g:/Important%20Projects/AI%20activity%20Tracker/start_auditor.bat), `web/*`, `core/cloud_sync.py`, [tests/test_web_api.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_web_api.py).
+
 ---
 
 ## 🔍 Verification & What Works Table
 
 | Subsystem / Feature | Status | Verification Summary |
 | :--- | :--- | :--- |
+| **Web Dashboard (FastAPI)** | ✅ **Working** | Real-time executive dashboard at `http://127.0.0.1:8420` with zero build steps/node_modules. |
+| **Multi-Client SSE Hub** | ✅ **Working** | Thread-safe `SSEBroadcastHub` pushes 5s ticks from Win32 thread to all tabs simultaneously. |
+| **Distilled Cloud Sync** | ✅ **Working** | Quota-protected Supabase sync for distilled macro-sessions only (0 raw ticks synced). |
 | **Attention Fragmentation Index** | ✅ **Working** | Measures switches/10m; classifies Vibe Coding Flow vs Context-Thrashing in CLI & LLM prompt. |
 | **Custom Title Aliasing** | ✅ **Working** | Substrings replaced with custom alias (`"Doing Something Strange"`) before DB & Gemini. |
 | **Ignored Titles / Sites** | ✅ **Working** | Substrings in `ignored_titles` drop sampling ticks immediately (0s recorded, 0 sent). |
@@ -205,7 +221,7 @@
 | **Path & Username Scrubber** | ✅ **Working** | `_scrub_file_paths()` strips OS username, drive letters, and full file paths before storage and Gemini prompt. |
 | **Biological Day (04:00 AM)**| ✅ **Working** | Anchors daily tracking at 04:00 AM cutoff hour; late night coding sessions preserved in cohesive daily files. |
 | **Full Day Terminal Stream** | ✅ **Working** | Fixed `[-25:]` truncation in `--status`; renders complete 24h timeline partitioned by session phases. |
-| **Automated Test Suite** | ✅ **100% PASS** | **49/49 tests passing in ~0.20s** (`python -m unittest discover -s tests -p "test_*.py"`). |
+| **Automated Test Suite** | ✅ **100% PASS** | **56/56 tests passing in ~0.38s** (`python -m unittest discover -s tests -p "test_*.py"`). |
 | **Win32 Sensory Engine** | ✅ **Working** | Low-overhead 5s polling via `GetForegroundWindow` and `GetLastInputInfo`. |
 | **CoreAudio Playback Detection** | ✅ **Working** | Thread-safe CoreAudio state check via `pycaw`; relaxes idle limit to 30m during foreground playback. |
 | **Smart Media Awareness** | ✅ **Working** | 20m idle relaxation for YouTube, Netflix, VLC, Spotify when active. |

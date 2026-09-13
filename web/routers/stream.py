@@ -1,0 +1,62 @@
+"""Server-Sent Events (SSE) router for real-time browser push notifications."""
+
+import asyncio
+import json
+from typing import AsyncGenerator
+from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
+
+from web.services.broadcast_hub import get_broadcast_hub
+from web.services.timeline_service import get_timeline_service
+
+router = APIRouter(prefix="/api/v1/stream", tags=["Stream"])
+
+
+async def sse_event_generator(request: Request) -> AsyncGenerator[str, None]:
+    """Yield Server-Sent Events to browser clients without polling disk."""
+    hub = get_broadcast_hub()
+    client_queue = hub.register(maxsize=30)
+    timeline_service = get_timeline_service()
+
+    try:
+        # 1. Send immediate snapshot on connect
+        initial_status = timeline_service.get_status_payload()
+        init_json = json.dumps({
+            "type": "init",
+            "status": initial_status.model_dump(),
+        }, ensure_ascii=False)
+        yield f"data: {init_json}\n\n"
+
+        # 2. Stream live updates as SensoryEngine ticks
+        while True:
+            # Check if client disconnected
+            if await request.is_disconnected():
+                break
+
+            try:
+                # Wait up to 15s for a broadcast tick
+                payload = await asyncio.wait_for(client_queue.get(), timeout=15.0)
+                msg_json = json.dumps(payload, ensure_ascii=False)
+                yield f"data: {msg_json}\n\n"
+            except asyncio.TimeoutError:
+                # Send periodic heartbeat to keep HTTP connection alive
+                yield ": keepalive\n\n"
+
+    except (asyncio.CancelledError, GeneratorExit):
+        pass
+    finally:
+        hub.unregister(client_queue)
+
+
+@router.get("")
+async def stream_live_events(request: Request):
+    """Subscribe to real-time 5-second telemetry and active window updates."""
+    return StreamingResponse(
+        sse_event_generator(request),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

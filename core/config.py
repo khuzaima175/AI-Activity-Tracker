@@ -145,6 +145,24 @@ class FocusGuardianConfig:
 
 
 @dataclass
+class WebConfig:
+    enabled: bool = True
+    host: str = "127.0.0.1"
+    port: int = 8420
+    auto_open_browser: bool = False
+    cors_origins: List[str] = field(default_factory=lambda: ["http://127.0.0.1:8420", "http://localhost:8420"])
+
+
+@dataclass
+class SupabaseConfig:
+    enabled: bool = False
+    url: str = ""
+    key: str = ""
+    sync_macro_sessions: bool = True
+    sync_on_audit: bool = True
+
+
+@dataclass
 class AppConfig:
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
     privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
@@ -153,6 +171,8 @@ class AppConfig:
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     ai: AIConfig = field(default_factory=AIConfig)
     guardian: FocusGuardianConfig = field(default_factory=FocusGuardianConfig)
+    web: WebConfig = field(default_factory=WebConfig)
+    supabase: SupabaseConfig = field(default_factory=SupabaseConfig)
 
 
 def load_config(config_path: Optional[Path] = None) -> AppConfig:
@@ -279,6 +299,24 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         ),
     )
 
+    web_raw = raw_data.get("web", {})
+    web = WebConfig(
+        enabled=bool(web_raw.get("enabled", True)),
+        host=str(web_raw.get("host", "127.0.0.1")),
+        port=int(web_raw.get("port", 8420)),
+        auto_open_browser=bool(web_raw.get("auto_open_browser", False)),
+        cors_origins=web_raw.get("cors_origins", ["http://127.0.0.1:8420", "http://localhost:8420"]),
+    )
+
+    supabase_raw = raw_data.get("supabase", {})
+    supabase = SupabaseConfig(
+        enabled=bool(supabase_raw.get("enabled", False)),
+        url=os.getenv("SUPABASE_URL", supabase_raw.get("url", "")).strip(),
+        key=os.getenv("SUPABASE_KEY", os.getenv("SUPABASE_SERVICE_KEY", supabase_raw.get("key", ""))).strip(),
+        sync_macro_sessions=bool(supabase_raw.get("sync_macro_sessions", True)),
+        sync_on_audit=bool(supabase_raw.get("sync_on_audit", True)),
+    )
+
     return AppConfig(
         tracker=tracker,
         privacy=privacy,
@@ -287,4 +325,6 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         schedule=schedule,
         ai=ai,
         guardian=guardian,
+        web=web,
+        supabase=supabase,
     )

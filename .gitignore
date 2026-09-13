@@ -7,6 +7,7 @@
 # Local tracking data & personal logs (Private activity)
 data/temp_today.json
 data/temp_today.json.tmp
+data/pending_sync.json
 data/*.pid
 *.pid
 data/archive/*

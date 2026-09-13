@@ -31,12 +31,14 @@ class SystemTrayApp:
         on_open_logs: Callable[[], None],
         on_exit: Callable[[bool], None],
         on_view_status: Optional[Callable[[], None]] = None,
+        on_open_web: Optional[Callable[[], None]] = None,
     ):
         self.on_pause_toggle = on_pause_toggle
         self.on_run_audit = on_run_audit
         self.on_open_logs = on_open_logs
         self.on_exit = on_exit
         self.on_view_status = on_view_status
+        self.on_open_web = on_open_web
 
         self.icon = None
         self._is_paused = False
@@ -54,6 +56,10 @@ class SystemTrayApp:
     def _view_status_action(self, icon, item):
         if self.on_view_status:
             self.on_view_status()
+
+    def _open_web_action(self, icon, item):
+        if self.on_open_web:
+            self.on_open_web()
 
     def _open_logs_folder(self, icon, item):
         self.on_open_logs()
@@ -76,6 +82,8 @@ class SystemTrayApp:
             Menu.SEPARATOR,
             item(lambda text: "Resume Tracking" if self._is_paused else "Pause Tracking", self._toggle_pause),
         ]
+        if self.on_open_web:
+            menu_items.append(item("Open Web Dashboard", self._open_web_action))
         if self.on_view_status:
             menu_items.append(item("View Today's Status", self._view_status_action))
         menu_items.extend([

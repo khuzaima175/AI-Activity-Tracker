@@ -108,5 +108,22 @@
       "networkchuck",
       "veritasium"
     ]
+  },
+  "web": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 8420,
+    "auto_open_browser": false,
+    "cors_origins": [
+      "http://127.0.0.1:8420",
+      "http://localhost:8420"
+    ]
+  },
+  "supabase": {
+    "enabled": false,
+    "url": "",
+    "key": "",
+    "sync_macro_sessions": true,
+    "sync_on_audit": true
   }
 }

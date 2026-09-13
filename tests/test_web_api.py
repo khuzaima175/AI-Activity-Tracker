@@ -1,0 +1,163 @@
+"""Unit and integration tests for FastAPI Web API, SSEBroadcastHub, and TimelineService."""
+
+import asyncio
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch, MagicMock
+
+from fastapi.testclient import TestClient
+
+from core.config import AppConfig, StorageConfig, WebConfig
+from core.storage import ActivityStorage
+from web.app import create_app
+from web.services.broadcast_hub import SSEBroadcastHub
+from web.services.timeline_service import TimelineService
+
+
+class TestWebApi(unittest.TestCase):
+    """Tests for FastAPI endpoints and services."""
+
+    def setUp(self):
+        self.test_dir = tempfile.TemporaryDirectory()
+        base = Path(self.test_dir.name)
+        self.config = AppConfig(
+            storage=StorageConfig(
+                temp_file_path=base / "data" / "temp_today.json",
+                reports_folder=base / "daily_logs",
+                archive_folder=base / "data" / "archive",
+            ),
+            web=WebConfig(enabled=True, port=8420),
+        )
+        self.storage = ActivityStorage(self.config.storage)
+        self.service = TimelineService(config=self.config, storage=self.storage)
+
+        # Pre-seed some sample activity
+        self.storage.record_activity("Code.exe", "sensory_engine.py - Editor", 120, force_flush=True)
+        self.storage.record_activity("chrome.exe", "FastAPI Documentation - Google Search", 60, force_flush=True)
+
+        self.app = create_app(self.config)
+        self.client = TestClient(self.app)
+
+    def tearDown(self):
+        self.test_dir.cleanup()
+
+    @patch("web.routers.status.get_timeline_service")
+    def test_get_status_endpoint(self, mock_get_service):
+        mock_get_service.return_value = self.service
+        resp = self.client.get("/api/v1/status")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertIn("total_seconds", data)
+        self.assertIn("active_work_seconds", data)
+        self.assertIn("cognitive_flow", data)
+        self.assertIn("categories", data)
+        self.assertIn("top_apps", data)
+        self.assertEqual(data["total_seconds"], 180)
+        self.assertGreaterEqual(len(data["categories"]), 1)
+
+    @patch("web.routers.status.get_timeline_service")
+    def test_get_status_dates_endpoint(self, mock_get_service):
+        mock_get_service.return_value = self.service
+        resp = self.client.get("/api/v1/status/dates")
+        self.assertEqual(resp.status_code, 200)
+        dates = resp.json()
+        self.assertIsInstance(dates, list)
+        self.assertGreaterEqual(len(dates), 1)
+
+    @patch("web.routers.timeline.get_timeline_service")
+    def test_get_timeline_today_endpoint(self, mock_get_service):
+        mock_get_service.return_value = self.service
+        resp = self.client.get("/api/v1/timeline/today")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertIn("phases", data)
+        self.assertIn("total_items", data)
+
+    def test_broadcast_hub_registration_and_dispatch(self):
+        loop = asyncio.new_event_loop()
+        hub = SSEBroadcastHub(loop=loop)
+
+        # Register 2 clients
+        q1 = hub.register(maxsize=10)
+        q2 = hub.register(maxsize=10)
+        self.assertEqual(hub.client_count(), 2)
+
+        # Broadcast from worker thread
+        payload = {"type": "tick", "process": "Code.exe", "title": "test.py"}
+
+        async def _test_dispatch():
+            hub.broadcast_from_thread(payload)
+            # Drain loop tasks
+            await asyncio.sleep(0.05)
+            self.assertFalse(q1.empty())
+            self.assertFalse(q2.empty())
+            item1 = q1.get_nowait()
+            item2 = q2.get_nowait()
+            self.assertEqual(item1["process"], "Code.exe")
+            self.assertEqual(item2["process"], "Code.exe")
+
+        loop.run_until_complete(_test_dispatch())
+
+        # Unregister
+        hub.unregister(q1)
+        self.assertEqual(hub.client_count(), 1)
+        hub.unregister(q2)
+        self.assertEqual(hub.client_count(), 0)
+        loop.close()
+
+    def test_timeline_service_resilient_reading_on_lock_contention(self):
+        # 1. Normal read populates in-memory cache
+        first_read = self.service.read_temp_today_resilient()
+        self.assertIsNotNone(first_read)
+        self.assertEqual(first_read["total_tracked_seconds"], 180)
+
+        # 2. Simulate Windows file lock PermissionError during atomic os.replace
+        with patch("builtins.open", side_effect=PermissionError("File in use by another process")):
+            fallback_data = self.service.read_temp_today_resilient()
+            # Must safely return cached in-memory snapshot without raising exception!
+            self.assertIsNotNone(fallback_data)
+            self.assertEqual(fallback_data["total_tracked_seconds"], 180)
+
+        # 3. Simulate transient JSONDecodeError (read half-written block)
+        with patch("builtins.open", side_effect=json.JSONDecodeError("Expecting value", "doc", 0)):
+            fallback_data2 = self.service.read_temp_today_resilient()
+            self.assertIsNotNone(fallback_data2)
+            self.assertEqual(fallback_data2["total_tracked_seconds"], 180)
+
+    def test_cloud_sync_disabled_noop(self):
+        from core.cloud_sync import SupabaseCloudSync
+        from core.config import SupabaseConfig
+        sync = SupabaseCloudSync(SupabaseConfig(enabled=False))
+        self.assertFalse(sync.is_configured())
+        ok, msg = sync.sync_macro_sessions({"timeline": []})
+        self.assertIn("No timeline", msg)
+
+    def test_cloud_sync_offline_queuing(self):
+        from core.cloud_sync import SupabaseCloudSync
+        from core.config import SupabaseConfig
+        queue_file = Path(self.test_dir.name) / "pending_sync.json"
+        sync = SupabaseCloudSync(SupabaseConfig(enabled=True, url="https://mock.supabase.co", key="mock_key"), queue_path=queue_file)
+
+        distilled_sample = {
+            "date": "2026-09-13",
+            "timeline": [
+                {"start": "10:00", "end": "11:00", "process": "Code.exe", "title": "app.py", "duration": 3600, "category": "Code"}
+            ]
+        }
+        # Simulate offline or client failure
+        with patch.object(sync, "_get_client", return_value=None):
+            ok, msg = sync.sync_macro_sessions(distilled_sample)
+            self.assertTrue(ok)
+            self.assertIn("Queued", msg)
+            self.assertTrue(queue_file.exists())
+            with open(queue_file, "r", encoding="utf-8") as f:
+                queued = json.load(f)
+            self.assertEqual(len(queued), 1)
+            self.assertEqual(queued[0]["type"], "macro_sessions")
+            self.assertEqual(len(queued[0]["payload"]["records"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

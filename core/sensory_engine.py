@@ -266,6 +266,7 @@ class SensoryEngine:
             self.current_window_process = "AFK"
             self.current_window_title = afk_label
             self.guardian.check_and_nudge("AFK", afk_label, elapsed_sec, is_afk=True)
+            self._broadcast_tick("AFK", afk_label, elapsed_sec, is_afk=True)
             return
 
         # Active focus resumed
@@ -280,6 +281,23 @@ class SensoryEngine:
         self.current_window_process = proc_name
         self.current_window_title = title
         self.guardian.check_and_nudge(proc_name, title, elapsed_sec, is_afk=False)
+        self._broadcast_tick(proc_name, title, elapsed_sec, is_afk=False)
+
+    def _broadcast_tick(self, proc: str, title: str, elapsed_sec: int, is_afk: bool) -> None:
+        """Forward tick to web SSE broadcast hub without blocking."""
+        try:
+            from web.services.broadcast_hub import get_broadcast_hub
+            hub = get_broadcast_hub()
+            if hub.client_count() > 0:
+                hub.broadcast_from_thread({
+                    "type": "tick",
+                    "process": proc,
+                    "title": title,
+                    "elapsed_seconds": elapsed_sec,
+                    "is_afk": is_afk,
+                })
+        except Exception:
+            pass
 
     def _loop(self) -> None:
         """Background sampling loop."""

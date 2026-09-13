@@ -1,0 +1,78 @@
+/* Design Tokens & Theme Variables for The Silent AI Daily Auditor */
+:root {
+  /* Color Palette - Curated Obsidian & Neon-Tinted Accents */
+  --bg-deep: #080C14;
+  --bg-surface: #0E1726;
+  --bg-surface-glass: rgba(14, 23, 38, 0.78);
+  --bg-card: #151F32;
+  --bg-card-glass: rgba(21, 31, 50, 0.65);
+  --bg-card-hover: rgba(30, 44, 70, 0.8);
+  --bg-card-active: #1C2B44;
+  --bg-overlay: rgba(8, 12, 20, 0.85);
+
+  /* Accent & Category Colors */
+  --accent-cyan: #38BDF8;
+  --accent-cyan-glow: rgba(56, 189, 248, 0.25);
+  --accent-cyan-subtle: rgba(56, 189, 248, 0.1);
+  --accent-blue: #2563EB;
+  --accent-indigo: #6366F1;
+  --accent-purple: #A855F7;
+  --accent-purple-glow: rgba(168, 85, 247, 0.25);
+  --accent-emerald: #10B981;
+  --accent-emerald-glow: rgba(16, 185, 129, 0.25);
+  --accent-amber: #F59E0B;
+  --accent-rose: #F43F5E;
+  --accent-rose-glow: rgba(244, 63, 94, 0.25);
+
+  /* Flow States */
+  --flow-deep: #06B6D4;
+  --flow-vibe: #818CF8;
+  --flow-balanced: #10B981;
+  --flow-multitask: #F59E0B;
+  --flow-thrash: #F43F5E;
+
+  /* Typography Colors */
+  --text-pure: #FFFFFF;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --text-faint: #475569;
+
+  /* Borders & Dividers */
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-card: rgba(51, 65, 85, 0.6);
+  --border-highlight: rgba(56, 189, 248, 0.35);
+  --border-active: rgba(129, 140, 248, 0.5);
+
+  /* Elevation & Glassmorphism */
+  --glass-blur: blur(16px);
+  --glass-blur-sm: blur(8px);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 16px 40px -8px rgba(0, 0, 0, 0.55);
+  --shadow-glow: 0 0 24px var(--accent-cyan-glow);
+
+  /* Typography */
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+
+  /* Transitions */
+  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-normal: 250ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-smooth: 350ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Border Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-full: 9999px;
+
+  /* Spacing */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+}

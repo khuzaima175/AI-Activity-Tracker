@@ -518,6 +518,7 @@ def main():
     parser.add_argument("--hours", type=int, default=None, help="Filter status timeline to last N hours (spans midnight)")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of timeline items shown in terminal (default: show all)")
     parser.add_argument("--test-delivery", action="store_true", help="Send test notification to configured channels")
+    parser.add_argument("--web", action="store_true", help="Run web dashboard standalone server")
     parser.add_argument("--daemon", action="store_true", help="Run tracking daemon (default)")
 
     args = parser.parse_args()
@@ -526,6 +527,15 @@ def main():
     storage = ActivityStorage(config.storage)
     auditor = DailyAuditor(config, storage)
     dispatcher = DeliveryDispatcher(config.delivery)
+
+    # Standalone Web Dashboard execution
+    if args.web:
+        import uvicorn
+        from web.app import create_app
+        print(f"🌐 Launching Silent AI Daily Auditor Web Dashboard on http://{config.web.host}:{config.web.port} ...")
+        app_inst = create_app(config)
+        uvicorn.run(app_inst, host=config.web.host, port=config.web.port, log_level="info")
+        return
 
     # Quick actions (do not require daemon PID lock)
     if args.status or args.yesterday:
@@ -541,6 +551,12 @@ def main():
         result = auditor.audit_current_day()
         if result:
             dispatcher.dispatch(result)
+            # Optional cloud sync
+            if getattr(config.supabase, "enabled", False):
+                from core.cloud_sync import SupabaseCloudSync
+                cloud_sync = SupabaseCloudSync(config.supabase)
+                cloud_sync.sync_daily_chronicle(result)
+                cloud_sync.sync_macro_sessions(result.distilled_data)
         else:
             print("[Audit Now] Insufficient activity logged today to audit.")
         return
@@ -564,6 +580,11 @@ def main():
                 return
             result = auditor.audit_day_data(prev_data)
             dispatcher.dispatch(result)
+            if getattr(config.supabase, "enabled", False):
+                from core.cloud_sync import SupabaseCloudSync
+                cloud_sync = SupabaseCloudSync(config.supabase)
+                cloud_sync.sync_daily_chronicle(result)
+                cloud_sync.sync_macro_sessions(result.distilled_data)
         except Exception as err:
             print(f"[Day Boundary] Error during day change audit: {err}")
 
@@ -575,7 +596,35 @@ def main():
     print(f"Tick Interval: {config.tracker.tick_interval_seconds}s | Idle Threshold: {config.tracker.idle_threshold_seconds}s")
     print(f"Temp File: {config.storage.temp_file_path}")
     print(f"Scheduled Daily Audit: {config.schedule.auto_report_time}")
+    if getattr(config.web, "enabled", True):
+        print(f"Web Dashboard: http://{config.web.host}:{config.web.port}")
     print("=" * 60)
+
+    # Launch Web Server Daemon Thread if enabled
+    if getattr(config.web, "enabled", True):
+        import uvicorn
+        from web.app import create_app
+
+        def _run_web():
+            try:
+                app_inst = create_app(config)
+                uv_cfg = uvicorn.Config(
+                    app_inst,
+                    host=config.web.host,
+                    port=config.web.port,
+                    log_level="warning",
+                )
+                server = uvicorn.Server(uv_cfg)
+                server.run()
+            except Exception as w_err:
+                print(f"[Web] Warning: Web server error: {w_err}")
+
+        web_thread = threading.Thread(target=_run_web, name="WebServerThread", daemon=True)
+        web_thread.start()
+
+        if getattr(config.web, "auto_open_browser", False):
+            import webbrowser
+            webbrowser.open(f"http://{config.web.host}:{config.web.port}")
 
     # Track scheduled report trigger for today
     auto_report_done_today = False
@@ -643,6 +692,10 @@ def main():
                     import subprocess
                     subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--status"])
 
+            def open_web():
+                import webbrowser
+                webbrowser.open(f"http://{config.web.host}:{config.web.port}")
+
             def on_tray_exit(audit_before_exit: bool):
                 sensory.stop()
                 if audit_before_exit:
@@ -658,6 +711,7 @@ def main():
                 on_open_logs=open_logs,
                 on_exit=on_tray_exit,
                 on_view_status=view_status,
+                on_open_web=open_web,
             )
             # Blocking on main thread
             tray_app.run()
