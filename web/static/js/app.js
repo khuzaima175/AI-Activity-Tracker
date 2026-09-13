@@ -1,25 +1,55 @@
 /**
- * Main application bootstrap and SSE event coordinator.
+ * Main application bootstrap coordinator.
+ * Choreographs component mounting, data fetching, Lucide sprite inlining,
+ * and debounced SSE live updates.
  */
 
 import { fetchAvailableDates, fetchStatus, fetchTimeline, fetchAuditReport, subscribeSSE } from './api.js';
 import { store } from './state.js';
 import { initNavBar } from './components/nav_bar.js';
 import { initMetricsCards } from './components/metrics_card.js';
+import { initDayRibbon } from './components/day_ribbon.js';
 import { initTimelineStream } from './components/timeline_stream.js';
 import { initAuditViewer } from './components/audit_viewer.js';
+import { initSettingsViewer } from './components/settings_viewer.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // 1. Mount Components
-  initNavBar(document.getElementById('navBarRoot'));
-  initMetricsCards(
-    document.getElementById('heroStatsRoot'),
-    document.getElementById('leftColumnRoot')
-  );
-  initTimelineStream(document.getElementById('rightColumnRoot'));
-  initAuditViewer(document.getElementById('drawerRoot'));
+  // 1. Inlining SVG sprite into #svgSpriteContainer for zero-flicker icon rendering
+  try {
+    const spriteResp = await fetch('/static/icons.svg');
+    if (spriteResp.ok) {
+      const spriteText = await spriteResp.text();
+      const spriteContainer = document.getElementById('svgSpriteContainer');
+      if (spriteContainer) {
+        spriteContainer.innerHTML = spriteText;
+      }
+    }
+  } catch (err) {
+    console.warn('[App] External sprite inlining fallback:', err);
+  }
 
-  // 2. Initial Data Loading
+  // 2. Mount All UI Components
+  initNavBar(
+    document.getElementById('navBarRoot'),
+    document.getElementById('sideBarRoot'),
+    document.getElementById('statusBarRoot'),
+    document.getElementById('toastRoot'),
+    document.getElementById('bottomNavRoot')
+  );
+
+  initMetricsCards(
+    document.getElementById('kpiCardsRoot'),
+    document.getElementById('focusCardRoot'),
+    document.getElementById('categoryCardRoot'),
+    document.getElementById('topAppsRoot')
+  );
+
+  initDayRibbon(document.getElementById('dayRibbonRoot'));
+  initTimelineStream(document.getElementById('timelineRoot'));
+  initAuditViewer(document.getElementById('drawerRoot'));
+  initSettingsViewer(document.getElementById('settingsDrawerRoot'));
+
+  // 3. Initial Data Loading (Parallelized)
   try {
     const [dates, status, timeline, audit] = await Promise.all([
       fetchAvailableDates().catch(() => ['today']),
@@ -36,9 +66,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   } catch (err) {
     console.error('[App] Initial data load error:', err);
+    store.showToast('Error connecting to local tracker daemon', 'warn');
   }
 
-  // 3. Connect Live SSE Stream
+  // 4. Throttled Screen Reader Live Announcer
+  let lastAnnounceTime = 0;
+  function announceActiveWindow(proc) {
+    const now = Date.now();
+    if (now - lastAnnounceTime > 60000) {
+      const srEl = document.getElementById('srLiveAnnouncer');
+      if (srEl) {
+        srEl.textContent = `Active application: ${proc}`;
+      }
+      lastAnnounceTime = now;
+    }
+  }
+
+  // 5. Connect SSE Live Stream with Debounced rAF Batching
+  let tickPending = false;
+  let latestPayload = null;
+
   subscribeSSE(
     (payload) => {
       if (!payload) return;
@@ -46,33 +93,51 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (payload.type === 'init' && payload.status) {
         store.setState({ statusData: payload.status });
       } else if (payload.type === 'tick') {
-        const current = store.getState().statusData;
-        if (current) {
-          // If server sent updated full status payload with the tick
-          if (payload.status) {
-            store.setState({ statusData: payload.status });
-          } else {
-            // Incremental tick update
-            const updated = { ...current };
-            const proc = payload.process || 'System';
-            const title = payload.title || '';
-            const isAfk = Boolean(payload.is_afk);
+        latestPayload = payload;
 
-            updated.active_window = {
-              process: proc,
-              title: title,
-              is_afk: isAfk,
-              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-            };
-            store.setState({ statusData: updated });
-          }
+        if (payload.process) {
+          announceActiveWindow(payload.process);
         }
 
-        // Periodically refresh timeline when on today's view
-        if (store.getState().selectedDate === 'today' && Math.random() < 0.25) {
-          fetchTimeline('today')
-            .then((tl) => store.setState({ timelineData: tl }))
-            .catch(() => {});
+        if (!tickPending) {
+          tickPending = true;
+          requestAnimationFrame(() => {
+            tickPending = false;
+            if (!latestPayload) return;
+
+            const current = store.getState().statusData;
+            if (current) {
+              if (latestPayload.status) {
+                store.setState({ statusData: latestPayload.status });
+              } else {
+                const updated = { ...current };
+                const proc = latestPayload.process || 'System';
+                const title = latestPayload.title || '';
+                const isAfk = Boolean(latestPayload.is_afk);
+
+                updated.active_window = {
+                  process: proc,
+                  title: title,
+                  is_afk: isAfk,
+                  timestamp: new Date().toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                  }),
+                };
+                store.setState({ statusData: updated });
+              }
+            }
+
+            // Periodically refresh timeline on today's view (every ~15 ticks)
+            if (store.getState().selectedDate === 'today' && Math.random() < 0.1) {
+              fetchTimeline('today')
+                .then((tl) => {
+                  if (tl) store.setState({ timelineData: tl });
+                })
+                .catch(() => {});
+            }
+          });
         }
       }
     },

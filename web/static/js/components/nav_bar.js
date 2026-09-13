@@ -1,110 +1,337 @@
 /**
- * Navigation and Header Controls component.
+ * Linear-Grade Topbar, Sidebar, and Footer Status Bar.
  */
 
-import { store } from '../state.js';
+import { store, renderIcon } from '../state.js';
 import { fetchTimeline, fetchAuditReport, triggerManualAudit } from '../api.js';
 
-export function initNavBar(containerEl) {
-  if (!containerEl) return;
+export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavEl) {
+  // --------------------------------------------------------------------------
+  // 1. Toast Notification Subscriptions
+  // --------------------------------------------------------------------------
+  if (toastEl) {
+    let activeToastTimer = null;
+    store.subscribe((state) => {
+      if (state.toast) {
+        toastEl.innerHTML = `
+          <div class="toast-item ${state.toast.type}">
+            <span>${state.toast.message}</span>
+          </div>
+        `;
+        clearTimeout(activeToastTimer);
+        activeToastTimer = setTimeout(() => {
+          toastEl.innerHTML = '';
+        }, 4000);
+      }
+    });
+  }
 
+  // --------------------------------------------------------------------------
+  // 2. Main Render Function for Topbar, Sidebar & Footer
+  // --------------------------------------------------------------------------
   function render(state) {
-    const { selectedDate, availableDates, connectionState, isAuditing, auditReport } = state;
+    const { selectedDate, availableDates, connectionState, isAuditing, auditReport, activeNavRoute, statusData } = state;
 
-    let dateOptions = `<option value="today" ${selectedDate === 'today' ? 'selected' : ''}>Today (Live)</option>`;
-    for (const d of availableDates) {
-      if (d !== 'today') {
-        dateOptions += `<option value="${d}" ${selectedDate === d ? 'selected' : ''}>${d}</option>`;
+    // --- Topbar Rendering ---
+    if (topbarEl) {
+      let dateOptions = `<option value="today" ${selectedDate === 'today' ? 'selected' : ''}>Today (Live)</option>`;
+      for (const d of availableDates) {
+        if (d !== 'today') {
+          dateOptions += `<option value="${d}" ${selectedDate === d ? 'selected' : ''}>${d}</option>`;
+        }
+      }
+
+      let connClass = 'connected';
+      let connLabel = 'Live';
+      if (connectionState === 'connecting') {
+        connClass = 'connecting';
+        connLabel = 'Reconnecting...';
+      } else if (connectionState === 'disconnected') {
+        connClass = 'disconnected';
+        connLabel = 'Offline';
+      }
+
+      const hasReport = auditReport && auditReport.exists;
+      const scoreBadge = hasReport && auditReport.focus_score !== 'N/A' ? ` (${auditReport.focus_score}/10)` : '';
+
+      topbarEl.innerHTML = `
+        <div class="topbar-brand">
+          <div class="topbar-logomark">
+            ${renderIcon('activity')}
+          </div>
+          <div class="topbar-title-group">
+            <span class="topbar-app-name">
+              <span class="brand-full">The Silent AI Daily Auditor</span>
+              <span class="brand-short">Silent Auditor</span>
+            </span>
+            <span class="topbar-subtitle">Executive Chronicle</span>
+          </div>
+        </div>
+
+        <div class="topbar-controls">
+          <div class="live-indicator ${connClass}" title="SSE Live stream status">
+            <span class="live-dot"></span>
+            <span>${connLabel}</span>
+          </div>
+
+          <div class="topbar-date-picker-wrap">
+            <select class="topbar-date-select desktop-date-select" id="datePickerSelect" aria-label="Select Date">
+              ${dateOptions}
+            </select>
+            <button class="topbar-date-chip mobile-date-chip" id="mobileDateChipBtn" type="button" aria-label="Choose Date View">
+              <span>${selectedDate === 'today' ? 'Today' : selectedDate}</span>
+              ${renderIcon('chevron-down')}
+            </button>
+          </div>
+
+          <button class="btn-ghost" id="viewReportTopBtn" title="View executive chronicle markdown report">
+            ${renderIcon('file-text')}
+            <span>${hasReport ? `Report${scoreBadge}` : 'Report'}</span>
+          </button>
+
+          <button class="btn-ghost" id="auditNowTopBtn" ${isAuditing ? 'disabled' : ''} title="Force immediate Gemini focus audit">
+            ${renderIcon(isAuditing ? 'refresh' : 'sparkles')}
+            <span>${isAuditing ? 'Synthesizing...' : 'Audit now'}</span>
+          </button>
+        </div>
+      `;
+
+      // Topbar Event Listeners
+      const dateSelect = topbarEl.querySelector('#datePickerSelect');
+      if (dateSelect) {
+        dateSelect.onchange = async (e) => {
+          const newDate = e.target.value;
+          store.setState({ selectedDate: newDate });
+          try {
+            const [timeline, audit] = await Promise.all([
+              fetchTimeline(newDate),
+              fetchAuditReport(newDate),
+            ]);
+            store.setState({ timelineData: timeline, auditReport: audit });
+            store.showToast(`Switched view to ${newDate}`, 'ok');
+          } catch (err) {
+            console.error('[NavBar] Date switch error:', err);
+            store.showToast(`Failed to load ${newDate}`, 'danger');
+          }
+        };
+      }
+
+      // Mobile Date Sheet Trigger
+      const mobileDateBtn = topbarEl.querySelector('#mobileDateChipBtn');
+      if (mobileDateBtn) {
+        mobileDateBtn.onclick = () => {
+          let sheet = document.getElementById('mobileDateSheetRoot');
+          if (!sheet) {
+            sheet = document.createElement('div');
+            sheet.id = 'mobileDateSheetRoot';
+            document.body.appendChild(sheet);
+          }
+          const dates = [
+            { id: 'today', label: 'Today (Live)' },
+            ...availableDates.filter((d) => d !== 'today').map((d) => ({ id: d, label: d })),
+          ];
+          sheet.innerHTML = `
+            <div class="date-sheet-backdrop" id="closeDateSheetBackdrop"></div>
+            <div class="date-sheet-modal">
+              <div class="date-sheet-header">
+                <span class="date-sheet-title">Select Timeline View</span>
+                <button class="btn-ghost" id="closeDateSheetBtn" style="padding: 4px;" type="button">
+                  ${renderIcon('x')}
+                </button>
+              </div>
+              <div class="date-sheet-list">
+                ${dates
+                  .map(
+                    (d) => `
+                  <button class="date-sheet-item ${d.id === selectedDate ? 'active' : ''}" data-date="${d.id}" type="button">
+                    <span>${d.label}</span>
+                    ${d.id === selectedDate ? renderIcon('check') : ''}
+                  </button>
+                `
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `;
+          const closeSheet = () => {
+            sheet.innerHTML = '';
+          };
+          const backdrop = sheet.querySelector('#closeDateSheetBackdrop');
+          if (backdrop) backdrop.onclick = closeSheet;
+          const closeBtn = sheet.querySelector('#closeDateSheetBtn');
+          if (closeBtn) closeBtn.onclick = closeSheet;
+
+          sheet.querySelectorAll('.date-sheet-item').forEach((item) => {
+            item.onclick = async () => {
+              const newDate = item.dataset.date;
+              closeSheet();
+              if (newDate === selectedDate) return;
+              store.setState({ selectedDate: newDate });
+              try {
+                const [timeline, audit] = await Promise.all([
+                  fetchTimeline(newDate),
+                  fetchAuditReport(newDate),
+                ]);
+                store.setState({ timelineData: timeline, auditReport: audit });
+                store.showToast(`Switched view to ${newDate}`, 'ok');
+              } catch (err) {
+                store.showToast(`Failed to load ${newDate}`, 'danger');
+              }
+            };
+          });
+        };
+      }
+
+      const viewReportBtn = topbarEl.querySelector('#viewReportTopBtn');
+      if (viewReportBtn) {
+        viewReportBtn.onclick = () => {
+          store.setState({ isDrawerOpen: true });
+        };
+      }
+
+      const auditNowBtn = topbarEl.querySelector('#auditNowTopBtn');
+      if (auditNowBtn) {
+        auditNowBtn.onclick = async () => {
+          if (store.getState().isAuditing) return;
+          store.setState({ isAuditing: true });
+          store.showToast('Synthesizing AI daily audit...', 'ok');
+          try {
+            const res = await triggerManualAudit();
+            if (res.success && res.report_markdown) {
+              store.setState({
+                auditReport: {
+                  date: res.date,
+                  focus_score: res.focus_score || 'N/A',
+                  report_markdown: res.report_markdown,
+                  exists: true,
+                },
+                isDrawerOpen: true,
+              });
+              store.showToast('Audit report synthesized successfully!', 'ok');
+            }
+          } catch (err) {
+            store.showToast(`Audit failed: ${err.message}`, 'danger');
+          } finally {
+            store.setState({ isAuditing: false });
+          }
+        };
       }
     }
 
-    const connText = connectionState === 'connected' ? 'LIVE 5s' : (connectionState === 'connecting' ? 'CONNECTING...' : 'OFFLINE');
-    const connClass = connectionState;
-
-    const hasReport = auditReport && auditReport.exists;
-    const scoreText = hasReport && auditReport.focus_score !== 'N/A' ? ` (${auditReport.focus_score}/10)` : '';
-
-    containerEl.innerHTML = `
-      <div class="brand-section">
-        <span class="brand-icon">🤖</span>
-        <div>
-          <h1 class="brand-title">The Silent AI Daily Auditor</h1>
-          <div class="brand-subtitle">Executive Focus &amp; Life Chronicle</div>
+    // --- Sidebar Rendering ---
+    if (sidebarEl) {
+      sidebarEl.innerHTML = `
+        <div class="sidebar-nav">
+          <a class="sidebar-nav-item ${activeNavRoute === 'today' ? 'active' : ''}" data-route="today">
+            ${renderIcon('activity')}
+            <span>Today</span>
+          </a>
+          <a class="sidebar-nav-item ${activeNavRoute === 'timeline' ? 'active' : ''}" data-route="timeline">
+            ${renderIcon('calendar')}
+            <span>Timeline</span>
+          </a>
+          <a class="sidebar-nav-item ${activeNavRoute === 'reports' ? 'active' : ''}" data-route="reports">
+            ${renderIcon('file-text')}
+            <span>Reports</span>
+          </a>
+          <a class="sidebar-nav-item ${activeNavRoute === 'settings' ? 'active' : ''}" data-route="settings">
+            ${renderIcon('settings')}
+            <span>Settings</span>
+          </a>
         </div>
-      </div>
 
-      <div class="header-controls">
-        <div class="connection-badge ${connClass}" title="Server-Sent Events connection state">
-          <span class="pulse-dot"></span>
-          <span>${connText}</span>
+        <div class="sidebar-footer-links">
+          <div class="sidebar-privacy-badge">
+            ${renderIcon('lock')}
+            <span>100% Private (Local)</span>
+          </div>
         </div>
+      `;
 
-        <select class="date-picker-select" id="dateSelect" aria-label="Select Date">
-          ${dateOptions}
-        </select>
-
-        <button class="btn btn-secondary" id="viewReportBtn" title="View Executive Daily Chronicle markdown report">
-          <span>📔</span>
-          <span>${hasReport ? `Report${scoreText}` : 'View Report'}</span>
-        </button>
-
-        <button class="btn btn-primary" id="auditNowBtn" ${isAuditing ? 'disabled' : ''} title="Force immediate Gemini focus audit and email dispatch">
-          <span>${isAuditing ? '⏳' : '⚡'}</span>
-          <span>${isAuditing ? 'Auditing...' : 'Audit Now'}</span>
-        </button>
-      </div>
-    `;
-
-    // Bind event listeners
-    const dateSelect = containerEl.querySelector('#dateSelect');
-    if (dateSelect) {
-      dateSelect.onchange = async (e) => {
-        const newDate = e.target.value;
-        store.setState({ selectedDate: newDate });
-        try {
-          const [timeline, audit] = await Promise.all([
-            fetchTimeline(newDate),
-            fetchAuditReport(newDate),
-          ]);
-          store.setState({ timelineData: timeline, auditReport: audit });
-        } catch (err) {
-          console.error('[NavBar] Error switching date:', err);
-        }
-      };
-    }
-
-    const viewReportBtn = containerEl.querySelector('#viewReportBtn');
-    if (viewReportBtn) {
-      viewReportBtn.onclick = () => {
-        store.setState({ isDrawerOpen: true });
-      };
-    }
-
-    const auditNowBtn = containerEl.querySelector('#auditNowBtn');
-    if (auditNowBtn) {
-      auditNowBtn.onclick = async () => {
-        if (store.getState().isAuditing) return;
-        store.setState({ isAuditing: true });
-        try {
-          const res = await triggerManualAudit();
-          // Update report in store
-          if (res.success && res.report_markdown) {
-            store.setState({
-              auditReport: {
-                date: res.date,
-                focus_score: res.focus_score || 'N/A',
-                report_markdown: res.report_markdown,
-                exists: true,
-              },
-              isDrawerOpen: true,
-            });
+      // Sidebar item click listeners
+      const items = sidebarEl.querySelectorAll('.sidebar-nav-item');
+      items.forEach((item) => {
+        item.onclick = (e) => {
+          e.preventDefault();
+          const route = item.dataset.route;
+          if (route === 'today') {
+            store.setState({ activeNavRoute: 'today' });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else if (route === 'timeline') {
+            store.setState({ activeNavRoute: 'timeline' });
+            const tl = document.getElementById('timelineRoot');
+            if (tl) tl.scrollIntoView({ behavior: 'smooth' });
+          } else if (route === 'reports') {
+            store.setState({ isDrawerOpen: true });
+          } else if (route === 'settings') {
+            store.setState({ isSettingsOpen: true });
           }
-        } catch (err) {
-          alert(`Audit failed: ${err.message}`);
-        } finally {
-          store.setState({ isAuditing: false });
-        }
-      };
+        };
+      });
+    }
+
+    // --- Footer Status Bar Rendering ---
+    if (statusbarEl) {
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const totalSwitches = statusData?.cognitive_flow?.total_switches || 0;
+
+      statusbarEl.innerHTML = `
+        <div class="statusbar-left">
+          <span>Silent AI Auditor</span>
+          <span class="statusbar-divider">&bull;</span>
+          <span>Active</span>
+          <span class="statusbar-divider">&bull;</span>
+          <span>${totalSwitches} switches today</span>
+        </div>
+        <div class="statusbar-right">
+          <span>100% Local Storage</span>
+          <span class="statusbar-divider">&bull;</span>
+          <span>last sync: ${nowTime}</span>
+          <span class="statusbar-divider">&bull;</span>
+          <span>v2.1.0</span>
+        </div>
+      `;
+    }
+
+    // --- Mobile Bottom Navigation Rendering ---
+    if (bottomNavEl) {
+      bottomNavEl.innerHTML = `
+        <button class="mobile-nav-btn ${activeNavRoute === 'today' ? 'active' : ''}" data-route="today">
+          ${renderIcon('activity')}
+          <span>Today</span>
+        </button>
+        <button class="mobile-nav-btn ${activeNavRoute === 'timeline' ? 'active' : ''}" data-route="timeline">
+          ${renderIcon('calendar')}
+          <span>Timeline</span>
+        </button>
+        <button class="mobile-nav-btn ${activeNavRoute === 'reports' ? 'active' : ''}" data-route="reports">
+          ${renderIcon('file-text')}
+          <span>Reports</span>
+        </button>
+        <button class="mobile-nav-btn ${activeNavRoute === 'settings' ? 'active' : ''}" data-route="settings">
+          ${renderIcon('settings')}
+          <span>Settings</span>
+        </button>
+      `;
+
+      const mobileBtns = bottomNavEl.querySelectorAll('.mobile-nav-btn');
+      mobileBtns.forEach((btn) => {
+        btn.onclick = () => {
+          const route = btn.dataset.route;
+          if (route === 'today') {
+            store.setState({ activeNavRoute: 'today' });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else if (route === 'timeline') {
+            store.setState({ activeNavRoute: 'timeline' });
+            const tl = document.getElementById('timelineRoot');
+            if (tl) tl.scrollIntoView({ behavior: 'smooth' });
+          } else if (route === 'reports') {
+            store.setState({ isDrawerOpen: true });
+          } else if (route === 'settings') {
+            store.setState({ isSettingsOpen: true });
+          }
+        };
+      });
     }
   }
 

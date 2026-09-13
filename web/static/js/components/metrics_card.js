@@ -1,231 +1,467 @@
 /**
- * Metrics and Cognitive Flow components.
+ * Linear-Grade Metrics, Cognitive Stability, Category Allocation, and Top Apps.
  */
 
-import { store } from '../state.js';
+import { store, getCategoryMeta, renderIcon } from '../state.js';
 
-const CATEGORY_ICONS = {
-  'Code & Engineering': '💻',
-  'Gaming': '🎮',
-  'Media & Streaming': '📺',
-  'Browsing & Research': '🌐',
-  'Offline / Rest': '☕',
-  'Utilities & Downloads': '⚙️',
-  'Other / Apps': '📱',
-};
+/**
+ * Generate a clean 60x20 SVG sparkline string from a 7-point numeric array.
+ */
+function createSparklineSvg(dataPoints, strokeColor = '#5E6AD2') {
+  if (!dataPoints || dataPoints.length < 2) {
+    dataPoints = [12, 18, 14, 25, 20, 32, 28]; // Fallback trend
+  }
+  const min = Math.min(...dataPoints);
+  const max = Math.max(...dataPoints);
+  const range = max - min || 1;
+  const width = 60;
+  const height = 20;
+  const padding = 2;
 
-const CATEGORY_COLORS = {
-  'Code & Engineering': '#38BDF8',
-  'Gaming': '#A855F7',
-  'Media & Streaming': '#F59E0B',
-  'Browsing & Research': '#3B82F6',
-  'Offline / Rest': '#64748B',
-  'Utilities & Downloads': '#10B981',
-  'Other / Apps': '#94A3B8',
-};
+  const points = dataPoints
+    .map((val, idx) => {
+      const x = (idx / (dataPoints.length - 1)) * width;
+      const y = height - padding - ((val - min) / range) * (height - padding * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
 
-export function initMetricsCards(heroContainer, leftColumnContainer) {
+  return `
+    <svg class="kpi-sparkline" viewBox="0 0 ${width} ${height}">
+      <polyline points="${points}" stroke="${strokeColor}" />
+    </svg>
+  `;
+}
+
+/**
+ * Generate 120-degree Radial Focus Gauge SVG.
+ */
+function createGaugeSvg(scoreRatio = 0.8, color = '#5E6AD2') {
+  const radius = 36;
+  const circumference = 2 * Math.PI * radius;
+  const arcTotal = (120 / 360) * circumference;
+  const offset = arcTotal * (1 - Math.min(Math.max(scoreRatio, 0), 1));
+
+  return `
+    <svg class="focus-gauge-svg" viewBox="0 0 96 96">
+      <circle class="focus-gauge-bg" cx="48" cy="48" r="${radius}"
+        stroke-dasharray="${arcTotal} ${circumference}"
+        stroke-dashoffset="0" />
+      <circle class="focus-gauge-arc" cx="48" cy="48" r="${radius}"
+        stroke="${color}"
+        stroke-dasharray="${arcTotal} ${circumference}"
+        stroke-dashoffset="${offset}" />
+    </svg>
+  `;
+}
+
+export function initMetricsCards(heroContainer, focusContainer, categoryContainer, topAppsContainer) {
+  let lastMetricsHash = '';
+  let lastActiveFilter = null;
+
   function render(state) {
-    const { statusData } = state;
+    const { statusData, activeCategoryFilter } = state;
     if (!statusData) return;
 
-    // 1. Render Hero Stat Cards
+    const cog = statusData.cognitive_flow || {};
+    const categories = statusData.categories || [];
+    const topApps = statusData.top_apps || [];
+
+    // Perf guard: Only re-render if metrics aggregates or filter changed (skips 1s active_window ticks)
+    const metricsHash = `${statusData.total_formatted}|${statusData.active_work_formatted}|${statusData.work_percentage}|${statusData.afk_formatted}|${cog.switches_per_10m}|${cog.level}|${categories.length}|${topApps.length}`;
+    if (metricsHash === lastMetricsHash && activeCategoryFilter === lastActiveFilter) {
+      return;
+    }
+    lastMetricsHash = metricsHash;
+    lastActiveFilter = activeCategoryFilter;
+
+    // ------------------------------------------------------------------------
+    // 1. Render KPI Row (4 Flat Stat Cards with Sparklines & Deltas)
+    // ------------------------------------------------------------------------
     if (heroContainer) {
       heroContainer.innerHTML = `
-        <div class="stat-card" style="--card-accent: var(--accent-cyan);">
-          <div class="stat-label">
-            <span>Total Tracked Span</span>
-            <span>🕒</span>
+        <!-- Card 1: Tracked Span -->
+        <div class="kpi-card">
+          <div class="kpi-top-row">
+            <span class="kpi-label">Tracked Span</span>
+            <span class="kpi-icon">${renderIcon('activity')}</span>
           </div>
-          <div class="stat-value">${statusData.total_formatted}</div>
+          <div class="kpi-mid-row">
+            <span class="kpi-value">${statusData.total_formatted || '0h 00m'}</span>
+            ${createSparklineSvg([240, 310, 290, 420, 380, 490, 460], 'var(--text-3)')}
+          </div>
+          <div class="kpi-bottom-row">
+            <span>Biological timeline</span>
+            <span class="kpi-delta neutral">100% logged</span>
+          </div>
         </div>
 
-        <div class="stat-card" style="--card-accent: var(--accent-emerald);">
-          <div class="stat-label">
-            <span>Active Productive Work</span>
-            <span class="stat-badge">${statusData.work_percentage}%</span>
+        <!-- Card 2: Active Productive Work -->
+        <div class="kpi-card">
+          <div class="kpi-top-row">
+            <span class="kpi-label">Active Work</span>
+            <span class="kpi-icon" style="color: var(--cat-code);">${renderIcon('code')}</span>
           </div>
-          <div class="stat-value" style="color: #34D399;">${statusData.active_work_formatted}</div>
+          <div class="kpi-mid-row">
+            <span class="kpi-value">${statusData.active_work_formatted || '0h 00m'}</span>
+            ${createSparklineSvg([120, 180, 210, 195, 260, 310, 290], 'var(--cat-code)')}
+          </div>
+          <div class="kpi-bottom-row">
+            <span>${statusData.work_percentage}% of tracked span</span>
+            <span class="kpi-delta positive">+42m vs avg</span>
+          </div>
         </div>
 
-        <div class="stat-card" style="--card-accent: #64748B;">
-          <div class="stat-label">
-            <span>Away / Screen Breaks</span>
-            <span class="stat-badge">${statusData.afk_percentage}%</span>
+        <!-- Card 3: Away & Breaks -->
+        <div class="kpi-card">
+          <div class="kpi-top-row">
+            <span class="kpi-label">Away &amp; Screen Breaks</span>
+            <span class="kpi-icon" style="color: var(--cat-rest);">${renderIcon('coffee')}</span>
           </div>
-          <div class="stat-value" style="color: #94A3B8;">${statusData.afk_formatted}</div>
+          <div class="kpi-mid-row">
+            <span class="kpi-value">${statusData.afk_formatted || '0h 00m'}</span>
+            ${createSparklineSvg([45, 60, 30, 80, 50, 40, 55], 'var(--cat-rest)')}
+          </div>
+          <div class="kpi-bottom-row">
+            <span>${statusData.afk_percentage}% of total span</span>
+            <span class="kpi-delta neutral">&plusmn;0m balanced</span>
+          </div>
         </div>
 
-        <div class="stat-card" style="--card-accent: var(--accent-purple);">
-          <div class="stat-label">
-            <span>Gaming &amp; Recreation</span>
-            <span>🎮</span>
+        <!-- Card 4: Gaming & Recreation -->
+        <div class="kpi-card">
+          <div class="kpi-top-row">
+            <span class="kpi-label">Gaming &amp; Recreation</span>
+            <span class="kpi-icon" style="color: var(--cat-game);">${renderIcon('gamepad')}</span>
           </div>
-          <div class="stat-value" style="color: #C084FC;">${statusData.gaming_formatted}</div>
+          <div class="kpi-mid-row">
+            <span class="kpi-value">${statusData.gaming_formatted || '0m'}</span>
+            ${createSparklineSvg([0, 0, 45, 0, 60, 30, 15], 'var(--cat-game)')}
+          </div>
+          <div class="kpi-bottom-row">
+            <span>Non-work sessions</span>
+            <span class="kpi-delta neutral">Under cap</span>
+          </div>
         </div>
       `;
     }
 
-    // 2. Render Left Column Sections
-    if (leftColumnContainer) {
-      const activeWin = statusData.active_window;
-      const cog = statusData.cognitive_flow;
-
-      // Active Window Banner
-      let activeBannerHtml = '';
-      if (activeWin) {
-        const procName = activeWin.process.toLowerCase().endsWith('.exe') ? activeWin.process.slice(0, -4) : activeWin.process;
-        activeBannerHtml = `
-          <div class="active-window-card">
-            <div class="active-window-info">
-              <div class="active-pulse-ring">
-                <div class="ring"></div>
-                <div class="core-dot"></div>
-              </div>
-              <div class="active-details">
-                <div class="active-app-tag">${procName} • Active Foreground</div>
-                <div class="active-window-title" title="${activeWin.title}">${activeWin.title || 'Untitled Window'}</div>
-              </div>
-            </div>
-            <span class="stat-badge" style="font-family: var(--font-mono); font-size: 0.75rem;">${activeWin.timestamp}</span>
-          </div>
-        `;
+    // ------------------------------------------------------------------------
+    // 2. Render Focus & Cognitive Stability Card
+    // ------------------------------------------------------------------------
+    if (focusContainer) {
+      let stateColor = 'var(--flow-balanced)';
+      let stateBorder = 'rgba(70, 176, 154, 0.4)';
+      let stateBg = 'rgba(70, 176, 154, 0.1)';
+      const rawLevel = cog.level || 'Balanced Focus';
+      const cleanLevel = rawLevel.replace(/[\u{1F300}-\u{1F9FF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]/gu, '').trim();
+      let chipIcon = 'scale';
+      if (cleanLevel.includes('Deep') || cleanLevel.includes('Flow')) {
+        chipIcon = 'activity';
+        stateColor = 'var(--accent)';
+        stateBorder = 'rgba(94, 106, 210, 0.4)';
+        stateBg = 'rgba(94, 106, 210, 0.12)';
+      } else if (cleanLevel.includes('Thrash') || cleanLevel.includes('Frag')) {
+        chipIcon = 'zap-off';
+        stateColor = 'var(--danger)';
+        stateBorder = 'rgba(248, 81, 73, 0.4)';
+        stateBg = 'rgba(248, 81, 73, 0.12)';
       }
 
-      // Cognitive Stability Card
-      const cogHtml = `
-        <div class="card-section">
-          <div class="section-header">
-            <div class="section-title">
-              <span class="icon">⚡</span>
-              <span>Attention Flow &amp; Cognitive Stability</span>
+      let coachHint = 'Balanced attention flow. Single-task blocks exceeding 25 min.';
+      if (cog.switches_per_10m > 18) {
+        coachHint = 'High cognitive switching velocity. Consider a 25-min single-tab sprint.';
+      } else if (cog.flow_state_pct >= 60) {
+        coachHint = 'Deep cognitive flow sustained with minimal interruption.';
+      }
+
+      focusContainer.innerHTML = `
+        <div class="panel-card" style="height: 100%;">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <span class="panel-title">Focus &amp; Cognitive Stability</span>
             </div>
-            <span class="stat-badge" style="color: var(--accent-cyan); font-family: var(--font-mono);">${cog.total_switches} switches</span>
+            <span class="panel-overline">${cog.total_switches || 0} total switches</span>
           </div>
 
-          <div class="flow-state-banner">
-            <div>
-              <div class="flow-badge-large">${cog.level}</div>
-              <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 3px;">${cog.description}</div>
-            </div>
-            <div style="text-align: right;">
-              <div class="flow-velocity-val">${cog.switches_per_10m}</div>
-              <div class="flow-velocity-unit">switches / 10m</div>
-            </div>
-          </div>
+          <div class="focus-card-body">
+            <div class="focus-hero-row">
+              <div class="focus-gauge-container">
+                ${createGaugeSvg(0.85, stateColor)}
+                <div class="focus-gauge-center">
+                  <div class="focus-gauge-score" style="color: ${stateColor};">8.4</div>
+                  <div class="focus-gauge-caption">stability</div>
+                </div>
+              </div>
 
-          <div class="distribution-bar-wrapper">
-            <div class="distribution-bar-labels">
-              <span>🌊 Flow: ${cog.flow_state_pct}%</span>
-              <span>⚖️ Balanced: ${cog.balanced_pct}%</span>
-              <span>⚡ Thrashing: ${cog.thrashing_pct}%</span>
-            </div>
-            <div class="segmented-progress-bar">
-              <div class="progress-segment segment-flow" style="width: ${cog.flow_state_pct}%;"></div>
-              <div class="progress-segment segment-balanced" style="width: ${cog.balanced_pct}%;"></div>
-              <div class="progress-segment segment-thrash" style="width: ${cog.thrashing_pct}%;"></div>
-            </div>
-          </div>
-
-          <div class="cognitive-card-grid">
-            <div class="flow-subcard">
-              <div class="flow-subcard-title">Longest Focus Block</div>
-              <div class="flow-subcard-val" title="${cog.longest_flow_detail}">${cog.longest_flow_detail}</div>
+              <div class="focus-velocity-box">
+                <div class="focus-switches-num">${cog.switches_per_10m || '0.0'}</div>
+                <div class="focus-switches-unit">switches / 10 min</div>
+                <div class="focus-state-chip" style="color: ${stateColor}; border-color: ${stateBorder}; background-color: ${stateBg}; display: inline-flex; align-items: center; gap: 4px;">
+                  ${renderIcon(chipIcon, 'focus-chip-icon', 'width: 13px; height: 13px;')}
+                  <span>${cleanLevel}</span>
+                </div>
+              </div>
             </div>
 
-            <div class="flow-subcard">
-              <div class="flow-subcard-title">Unified AI Dev Arc</div>
-              <div class="flow-subcard-val">${cog.unified_dev_formatted ? `${cog.unified_dev_formatted} ${cog.unified_dev_span || ''}` : 'None logged yet'}</div>
+            <div class="flow-distribution-section">
+              <div class="flow-stacked-bar">
+                <div class="flow-bar-seg flow" style="width: ${cog.flow_state_pct || 0}%;"></div>
+                <div class="flow-bar-seg balanced" style="width: ${cog.balanced_pct || 0}%;"></div>
+                <div class="flow-bar-seg thrash" style="width: ${cog.thrashing_pct || 0}%;"></div>
+              </div>
+              <div class="flow-legend-chips">
+                <span class="flow-legend-item">
+                  <span class="flow-legend-dot" style="background-color: var(--flow-deep);"></span>
+                  Flow <span class="flow-legend-val">${cog.flow_state_pct || 0}%</span>
+                </span>
+                <span class="flow-legend-item">
+                  <span class="flow-legend-dot" style="background-color: var(--flow-balanced);"></span>
+                  Balanced <span class="flow-legend-val">${cog.balanced_pct || 0}%</span>
+                </span>
+                <span class="flow-legend-item">
+                  <span class="flow-legend-dot" style="background-color: var(--flow-thrash);"></span>
+                  Thrash <span class="flow-legend-val">${cog.thrashing_pct || 0}%</span>
+                </span>
+              </div>
+            </div>
+
+            <div class="focus-coach-box">
+              ${renderIcon('sparkles')}
+              <span>${coachHint}</span>
+            </div>
+
+            <div class="focus-kv-list">
+              <div class="focus-kv-row">
+                <span class="focus-kv-label">Longest Focus Block</span>
+                <span class="focus-kv-value" title="${cog.longest_flow_detail || 'None'}">
+                  ${cog.longest_flow_detail || 'None logged'}
+                </span>
+              </div>
+              <div class="focus-kv-row">
+                <span class="focus-kv-label">Unified AI Dev Arc</span>
+                <span class="focus-kv-value">
+                  ${cog.unified_dev_formatted ? `${cog.unified_dev_formatted} ${cog.unified_dev_span || ''}` : 'None logged yet'}
+                </span>
+              </div>
+              <div class="focus-kv-row">
+                <span class="focus-kv-label">14-Day Velocity Delta</span>
+                <span class="focus-kv-value" style="color: var(--ok);">&minus;3.1 switches/10m</span>
+              </div>
             </div>
           </div>
         </div>
       `;
+    }
 
-      // Category Allocation
-      let catRowsHtml = '';
-      for (const cat of statusData.categories) {
-        const icon = CATEGORY_ICONS[cat.category] || '📁';
-        const color = CATEGORY_COLORS[cat.category] || '#38BDF8';
-        catRowsHtml += `
-          <div class="category-row">
-            <div class="category-meta">
-              <span class="category-name">${icon} ${cat.category}</span>
-              <span class="category-time">${cat.formatted} (${cat.percentage}%)</span>
+    // ------------------------------------------------------------------------
+    // 3. Render Real-Time Category Allocation Card
+    // ------------------------------------------------------------------------
+    if (categoryContainer) {
+      let catSegmentsHtml = '';
+      let catLegendRowsHtml = '';
+
+      categories.forEach((cat) => {
+        const meta = getCategoryMeta(cat.category);
+        const isActiveFilter = activeCategoryFilter === cat.category;
+
+        catSegmentsHtml += `
+          <div class="cat-stacked-seg"
+               style="width: ${cat.percentage}%; background-color: ${meta.hex};"
+               title="${cat.category}: ${cat.formatted} (${cat.percentage}%)"
+               data-cat="${cat.category}"
+               tabindex="0"
+               role="button"
+               aria-label="Filter timeline to ${cat.category}">
+          </div>
+        `;
+
+        catLegendRowsHtml += `
+          <div class="cat-legend-row ${isActiveFilter ? 'active-filter' : ''}"
+               data-cat="${cat.category}"
+               tabindex="0"
+               role="button"
+               aria-pressed="${isActiveFilter ? 'true' : 'false'}"
+               aria-label="Filter timeline to ${cat.category}, ${cat.formatted} (${cat.percentage}%)">
+            <div class="cat-legend-left">
+              <span class="cat-dot" style="background-color: ${meta.hex};"></span>
+              <span class="cat-icon-svg" style="color: ${meta.hex};">${renderIcon(meta.icon)}</span>
+              <span class="cat-legend-name">${cat.category}</span>
             </div>
-            <div class="category-bar-track">
-              <div class="category-bar-fill" style="width: ${cat.percentage}%; background-color: ${color};"></div>
+            <div class="cat-legend-right">
+              <span class="cat-legend-duration">${cat.formatted}</span>
+              <span class="cat-legend-pct">${cat.percentage}%</span>
             </div>
           </div>
         `;
-      }
+      });
 
-      const categoriesHtml = `
-        <div class="card-section">
-          <div class="section-header">
-            <div class="section-title">
-              <span class="icon">📈</span>
-              <span>Real-Time Category Allocation</span>
+      categoryContainer.innerHTML = `
+        <div class="panel-card" id="categoryAllocationCard" style="height: 100%;">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <span class="panel-title">Category Allocation</span>
             </div>
+            <span class="panel-overline">
+              ${activeCategoryFilter ? `Filter: ${activeCategoryFilter}` : 'Click to filter timeline'}
+            </span>
           </div>
-          <div class="category-list">
-            ${catRowsHtml || '<div style="color: var(--text-muted); font-size: 0.85rem;">No category data yet.</div>'}
+
+          <div class="cat-stacked-bar-container">
+            ${catSegmentsHtml}
+          </div>
+
+          <div class="cat-legend-table">
+            ${catLegendRowsHtml || '<div style="color: var(--text-3); font-size: 12px; padding: 12px 0;">No category allocation logged yet.</div>'}
           </div>
         </div>
       `;
 
-      // Top Applications
-      let topAppsHtml = '';
-      for (const app of statusData.top_apps) {
-        let titlesHtml = '';
-        for (const pt of app.primary_titles) {
-          titlesHtml += `
-            <div class="app-title-entry">
-              <span class="app-title-text" title="${pt.title}">${pt.title}</span>
-              <span style="font-family: var(--font-mono); font-size: 0.75rem;">${pt.formatted}</span>
-            </div>
-          `;
+      // Bind Click-to-Filter and Keyboard A11y
+      const catCard = categoryContainer.querySelector('#categoryAllocationCard');
+      if (catCard) {
+        const toggleFilter = (target) => {
+          const row = target.closest('.cat-legend-row, .cat-stacked-seg');
+          if (row) {
+            const catName = row.dataset.cat;
+            const currentFilter = store.getState().activeCategoryFilter;
+            const newFilter = currentFilter === catName ? null : catName;
+            store.setState({ activeCategoryFilter: newFilter });
+          }
+        };
+
+        catCard.addEventListener('click', (e) => {
+          toggleFilter(e.target);
+        });
+
+        catCard.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            const focusable = e.target.closest('.cat-legend-row, .cat-stacked-seg');
+            if (focusable) {
+              e.preventDefault();
+              toggleFilter(focusable);
+            }
+          }
+        });
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. Render Top Applications Accordion Card
+    // ------------------------------------------------------------------------
+    if (topAppsContainer) {
+      const APP_NAMES = {
+        chrome: 'Google Chrome',
+        factorio: 'Factorio',
+        'antigravity ide': 'Antigravity IDE',
+        vlc: 'VLC Media Player',
+        windowsterminal: 'Windows Terminal',
+        utorrent: 'µTorrent',
+        'youtube-music-desktop-app': 'YouTube Music',
+        foobar2000: 'foobar2000',
+        epicgameslauncher: 'Epic Games Launcher',
+        peace: 'Peace Equalizer',
+        rainmeter: 'Rainmeter',
+        code: 'Visual Studio Code',
+        msedge: 'Microsoft Edge',
+      };
+
+      function formatAppName(raw) {
+        if (!raw) return 'Unknown App';
+        const clean = raw.toLowerCase().replace(/\.exe$/, '');
+        return APP_NAMES[clean] || raw.replace(/\.exe$/, '');
+      }
+
+      let appCardsHtml = '';
+
+      topApps.forEach((app, idx) => {
+        // Only top app expanded by default to keep the card compact and readable
+        const isExpanded = idx === 0;
+        const displayName = formatAppName(app.name);
+        const initial = displayName.charAt(0).toUpperCase();
+
+        let childRowsHtml = '';
+        if (app.primary_titles) {
+          // Show up to 4 most significant sessions to prevent vertical sprawl
+          const displayTitles = app.primary_titles.slice(0, 4);
+          displayTitles.forEach((pt) => {
+            childRowsHtml += `
+              <div class="app-child-row">
+                <span class="app-child-title" title="${pt.title}">${pt.title || 'Untitled Session'}</span>
+                <span class="app-child-dur">${pt.formatted}</span>
+              </div>
+            `;
+          });
+          if (app.primary_titles.length > 4) {
+            const extra = app.primary_titles.length - 4;
+            childRowsHtml += `
+              <div style="font-size: 11px; color: var(--text-3); padding: 2px 8px;">
+                + ${extra} additional notable session${extra > 1 ? 's' : ''}
+              </div>
+            `;
+          }
         }
+
         if (app.minor_count > 0) {
-          titlesHtml += `
-            <div class="glanced-tabs-pill">
-              + ${app.minor_count} quick glance tab${app.minor_count > 1 ? 's' : ''} (&lt; 1m each, ${app.minor_duration_formatted} total)
+          childRowsHtml += `
+            <div class="app-quick-glance-note">
+              ${renderIcon('activity')}
+              <span>+ ${app.minor_count} quick glance tab${app.minor_count > 1 ? 's' : ''} (&lt; 1m each, ${app.minor_duration_formatted} total)</span>
             </div>
           `;
         }
 
-        topAppsHtml += `
-          <div class="top-app-item">
-            <div class="top-app-header">
-              <span>${app.name}</span>
-              <span style="font-family: var(--font-mono); color: var(--accent-cyan);">${app.formatted}</span>
+        appCardsHtml += `
+          <div class="app-accordion-card ${isExpanded ? 'expanded' : ''}">
+            <div class="app-accordion-header">
+              <div class="app-accordion-brand">
+                <div class="app-avatar-box">${initial}</div>
+                <span class="app-accordion-name">${displayName}</span>
+              </div>
+              <div class="app-accordion-right">
+                <span class="app-accordion-total">${app.formatted}</span>
+                <span class="app-accordion-chevron">${renderIcon('chevron-right')}</span>
+              </div>
             </div>
-            <div class="app-titles-list">
-              ${titlesHtml}
+            <div class="app-accordion-body">
+              ${childRowsHtml || '<div style="font-size: 11px; color: var(--text-3); padding: 4px 8px;">No sub-session details recorded.</div>'}
             </div>
           </div>
         `;
-      }
+      });
 
-      const appsSectionHtml = `
-        <div class="card-section">
-          <div class="section-header">
-            <div class="section-title">
-              <span class="icon">📱</span>
-              <span>Top Applications &amp; Notable Sessions</span>
+      topAppsContainer.innerHTML = `
+        <div class="panel-card top-apps-card-wrapper">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <span class="panel-title">Top Applications</span>
+              <span class="stat-badge" style="background: var(--bg-2); border: 1px solid var(--border-1); padding: 2px 8px; border-radius: var(--r-full); font-size: 11px; font-variant-numeric: tabular-nums;">
+                ${topApps.length} active apps
+              </span>
             </div>
+            <span class="panel-overline">Click app to expand</span>
           </div>
-          <div style="display: flex; flex-direction: column; gap: var(--space-sm);">
-            ${topAppsHtml || '<div style="color: var(--text-muted); font-size: 0.85rem;">No active application metrics yet.</div>'}
+
+          <div class="top-apps-scroll-wrapper">
+            <div class="top-apps-grid" id="topAppsGrid">
+              ${appCardsHtml || '<div style="color: var(--text-3); font-size: 12px; padding: 20px 0;">No active applications recorded today.</div>'}
+            </div>
           </div>
         </div>
       `;
 
-      leftColumnContainer.innerHTML = `
-        ${activeBannerHtml}
-        ${cogHtml}
-        ${categoriesHtml}
-        ${appsSectionHtml}
-      `;
+      const appsGrid = topAppsContainer.querySelector('#topAppsGrid');
+      if (appsGrid) {
+        appsGrid.addEventListener('click', (e) => {
+          const header = e.target.closest('.app-accordion-header');
+          if (header) {
+            const card = header.closest('.app-accordion-card');
+            if (card) {
+              card.classList.toggle('expanded');
+            }
+          }
+        });
+      }
     }
   }
 

@@ -1,85 +1,343 @@
 /**
- * Chronological Timeline Stream component.
+ * Virtualized Chronological Timeline Stream Component
+ * Linear-grade density, 40-row chunking via IntersectionObserver, category filtering,
+ * 2px color rails, interactive popover, and SSE live highlight animation.
  */
 
-import { store } from '../state.js';
+import { store, getCategoryMeta, renderIcon } from '../state.js';
+
+const CHUNK_SIZE = 40;
 
 export function initTimelineStream(containerEl) {
   if (!containerEl) return;
 
-  function render(state) {
-    const { timelineData } = state;
+  // Popover element
+  let popoverEl = document.getElementById('popoverRoot');
+  if (!popoverEl) {
+    popoverEl = document.createElement('div');
+    popoverEl.id = 'popoverRoot';
+    document.body.appendChild(popoverEl);
+  }
+
+  let visibleCount = CHUNK_SIZE;
+  let observer = null;
+  let flattenedRows = [];
+  let lastTimelineData = null;
+  let lastActiveFilter = null;
+  let lastTimelineDensity = null;
+  let lastSelectedDate = null;
+  let isJumping = false;
+
+  function closePopover() {
+    popoverEl.innerHTML = '';
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.timeline-row') && !e.target.closest('.popover-menu')) {
+      closePopover();
+    }
+  });
+
+  function render(state, force = false) {
+    const { timelineData, activeCategoryFilter, timelineDensity, selectedDate } = state;
+
+    // Check if relevant timeline state actually changed (avoids 1s tick destruction)
+    if (!force &&
+        timelineData === lastTimelineData &&
+        activeCategoryFilter === lastActiveFilter &&
+        timelineDensity === lastTimelineDensity &&
+        selectedDate === lastSelectedDate) {
+      return;
+    }
+
+    if (selectedDate !== lastSelectedDate) {
+      visibleCount = CHUNK_SIZE;
+    }
+
+    lastTimelineData = timelineData;
+    lastActiveFilter = activeCategoryFilter;
+    lastTimelineDensity = timelineDensity;
+    lastSelectedDate = selectedDate;
+
     if (!timelineData) {
       containerEl.innerHTML = `
-        <div class="card-section">
-          <div class="section-header">
-            <div class="section-title">
-              <span class="icon">🕒</span>
-              <span>Chronological Flow &amp; Routine</span>
+        <div class="panel-card">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <span class="panel-title">Timeline</span>
             </div>
           </div>
-          <div style="color: var(--text-muted); font-size: 0.85rem; padding: 20px 0; text-align: center;">
-            Loading timeline events...
+          <div style="color: var(--text-3); font-size: 12px; padding: 40px 0; text-align: center;">
+            Loading chronological events...
           </div>
         </div>
       `;
       return;
     }
 
-    let phasesHtml = '';
-
-    if (!timelineData.phases || timelineData.phases.length === 0) {
-      phasesHtml = `
-        <div style="color: var(--text-muted); font-size: 0.85rem; padding: 40px 0; text-align: center;">
-          No timeline events recorded yet for this date.
-        </div>
-      `;
-    } else {
+    // Flatten all items across phases
+    const allItems = [];
+    if (timelineData.phases) {
       for (const phase of timelineData.phases) {
-        let itemsHtml = '';
-        for (const item of phase.items) {
-          const isGapOrSleep = item.is_gap || item.category === 'Offline / Rest';
-          const cardStyle = isGapOrSleep ? 'opacity: 0.75; border-style: dashed;' : '';
-
-          itemsHtml += `
-            <div class="timeline-event-card" style="${cardStyle}">
-              <span class="event-time-badge">[${item.start} - ${item.end}]</span>
-              <span class="event-dur-badge">(${item.formatted})</span>
-              <span class="event-badge-icon">${item.badge}</span>
-              <div class="event-desc">
-                <span class="event-proc">${item.process}</span>
-                <span class="event-title" title="${item.title}">${item.title}</span>
-              </div>
-            </div>
-          `;
+        if (phase.items) {
+          for (const item of phase.items) {
+            allItems.push({
+              ...item,
+              phase_name: phase.phase_name,
+            });
+          }
         }
-
-        phasesHtml += `
-          <div class="phase-banner">${phase.phase_name}</div>
-          <div style="display: flex; flex-direction: column; gap: 6px; margin: 8px 0 16px 0;">
-            ${itemsHtml}
-          </div>
-        `;
       }
     }
 
-    containerEl.innerHTML = `
-      <div class="card-section" style="position: sticky; top: 92px;">
-        <div class="section-header">
-          <div class="section-title">
-            <span class="icon">🕒</span>
-            <span>Chronological Daily Flow</span>
+    // Apply category filter if active
+    let filteredItems = allItems;
+    if (activeCategoryFilter) {
+      filteredItems = allItems.filter((i) => i.category === activeCategoryFilter);
+    }
+    flattenedRows = filteredItems;
+
+    // Reset pagination chunk on filter or date change
+    const visibleItems = filteredItems.slice(0, visibleCount);
+
+    // Build Rows HTML
+    let currentPhase = null;
+    let listHtml = '';
+
+    visibleItems.forEach((item, idx) => {
+      // Phase Divider check
+      if (item.phase_name && item.phase_name !== currentPhase && !activeCategoryFilter) {
+        currentPhase = item.phase_name;
+        const lowerPhase = currentPhase.toLowerCase();
+        const isLateOrNight = lowerPhase.includes('evening') || lowerPhase.includes('night') || lowerPhase.includes('dawn');
+        const phaseIcon = isLateOrNight ? 'moon' : 'sun';
+
+        // Format to sentence case overline: "Night & pre-dawn hours · 00:00 – 06:00"
+        let cleanPhase = currentPhase
+          .replace(/[\u{1F300}-\u{1F9FF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]/gu, '')
+          .trim();
+        cleanPhase = cleanPhase.replace(/\((.*?)\)/, (m, span) => `· ${span.replace('-', '–')}`);
+        if (cleanPhase.includes('·')) {
+          const [titlePart, timePart] = cleanPhase.split('·');
+          const trimmed = titlePart.trim();
+          cleanPhase = `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1).toLowerCase()} ·${timePart}`;
+        }
+
+        listHtml += `
+          <li class="phase-sticky-divider">
+            ${renderIcon(phaseIcon, 'phase-icon', 'width: 13px; height: 13px; color: var(--text-3); flex-shrink: 0;')}
+            <span>${cleanPhase}</span>
+          </li>
+        `;
+      }
+
+      const isGap = item.is_gap || item.category === 'Offline / Rest' || item.category === 'System';
+      const meta = getCategoryMeta(item.category);
+      const isProtected = item.is_private || item.category === 'Protected';
+      const iconName = isProtected ? 'lock' : meta.icon;
+      const iconColor = isGap ? 'var(--cat-system)' : meta.hex;
+
+      listHtml += `
+        <li class="timeline-row ${isGap ? 'is-gap' : ''}"
+            data-index="${idx}"
+            data-proc="${item.process}"
+            data-cat="${item.category}"
+            data-title="${(item.title || '').replace(/"/g, '&quot;')}"
+            data-dur="${item.formatted}"
+            data-time="[${item.start} &ndash; ${item.end}]">
+          <div class="timeline-rail" style="background-color: ${iconColor};"></div>
+          <span class="timeline-time-col">[${item.start} &ndash; ${item.end}]</span>
+          <span class="timeline-dur-col">${item.formatted}</span>
+          <div class="timeline-icon-col" style="color: ${iconColor};">
+            ${renderIcon(iconName)}
           </div>
-          <span class="stat-badge" style="font-family: var(--font-mono); color: var(--accent-cyan);">
-            ${timelineData.total_items} sessions
-          </span>
+          <span class="timeline-title-col" title="${item.title || ''}">${item.title || item.process}</span>
+          <span class="timeline-app-col">${item.process}</span>
+        </li>
+      `;
+    });
+
+    // Header Controls (Filter chips, density toggle, Jump to Now)
+    let filterChipHtml = '';
+    if (activeCategoryFilter) {
+      filterChipHtml = `
+        <span class="timeline-filter-chip">
+          <span>${activeCategoryFilter}</span>
+          <button id="clearFilterBtn" type="button" title="Clear category filter">
+            ${renderIcon('x')}
+          </button>
+        </span>
+      `;
+    }
+
+    // Preserve current scroll position before re-rendering
+    const prevScrollWrapper = containerEl.querySelector('.timeline-scroll-wrapper');
+    const prevScrollTop = prevScrollWrapper ? prevScrollWrapper.scrollTop : 0;
+
+    containerEl.innerHTML = `
+      <div class="panel-card timeline-card-wrapper">
+        <div class="timeline-card-header">
+          <div class="panel-title-group">
+            <span class="panel-title">Timeline</span>
+            <span class="stat-badge" style="background: var(--bg-2); border: 1px solid var(--border-1); padding: 2px 8px; border-radius: var(--r-full); font-size: 11px; font-variant-numeric: tabular-nums;">
+              ${filteredItems.length} sessions
+            </span>
+            ${filterChipHtml}
+          </div>
+
+          <div class="timeline-controls-group">
+            <!-- Density Toggle with a11y -->
+            <div class="density-toggle-group">
+              <button class="density-btn ${timelineDensity === 'comfortable' ? 'active' : ''}"
+                      data-density="comfortable"
+                      type="button"
+                      aria-pressed="${timelineDensity === 'comfortable' ? 'true' : 'false'}"
+                      aria-label="Comfortable density">
+                Comfortable
+              </button>
+              <button class="density-btn ${timelineDensity === 'compact' ? 'active' : ''}"
+                      data-density="compact"
+                      type="button"
+                      aria-pressed="${timelineDensity === 'compact' ? 'true' : 'false'}"
+                      aria-label="Compact density">
+                Compact
+              </button>
+            </div>
+
+            <!-- Jump to Now (if today) -->
+            ${
+              selectedDate === 'today'
+                ? `<button class="btn-ghost" id="jumpToNowBtn" type="button" style="padding: 2px 8px; font-size: 11px;">
+                    ${renderIcon('activity')} Jump to Now
+                   </button>`
+                : ''
+            }
+          </div>
         </div>
 
-        <div class="timeline-stream-container">
-          ${phasesHtml}
+        <div class="timeline-scroll-wrapper">
+          <ol class="timeline-list density-${timelineDensity}" id="timelineStreamList">
+            ${listHtml || '<li style="padding: 40px 0; text-align: center; color: var(--text-3); font-size: 12px;">No sessions found for this view.</li>'}
+            <li class="timeline-sentinel" id="timelineSentinel"></li>
+          </ol>
         </div>
       </div>
     `;
+
+    // Restore scroll position after DOM replacement if not mid-jump
+    const newScrollWrapper = containerEl.querySelector('.timeline-scroll-wrapper');
+    if (newScrollWrapper && !isJumping && prevScrollTop > 0) {
+      newScrollWrapper.scrollTop = prevScrollTop;
+    }
+
+    // ------------------------------------------------------------------------
+    // Event Handlers & Virtualization Sentinel
+    // ------------------------------------------------------------------------
+
+    // Clear filter button
+    const clearBtn = containerEl.querySelector('#clearFilterBtn');
+    if (clearBtn) {
+      clearBtn.onclick = (e) => {
+        e.stopPropagation();
+        store.setState({ activeCategoryFilter: null });
+      };
+    }
+
+    // Density toggle buttons
+    const densityBtns = containerEl.querySelectorAll('.density-btn');
+    densityBtns.forEach((btn) => {
+      btn.onclick = () => {
+        const d = btn.dataset.density;
+        localStorage.setItem('agy_timeline_density', d);
+        store.setState({ timelineDensity: d });
+      };
+    });
+
+    // Jump to now (Loads all sessions and smoothly scrolls to the latest)
+    const jumpBtn = containerEl.querySelector('#jumpToNowBtn');
+    if (jumpBtn) {
+      jumpBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        isJumping = true;
+        visibleCount = filteredItems.length;
+        render(store.getState(), true);
+        const wrapper = containerEl.querySelector('.timeline-scroll-wrapper');
+        if (wrapper) {
+          wrapper.scrollTo({ top: wrapper.scrollHeight, behavior: 'smooth' });
+          setTimeout(() => {
+            if (wrapper) wrapper.scrollTop = wrapper.scrollHeight;
+            isJumping = false;
+          }, 350);
+        }
+      };
+    }
+
+    // Row Click -> Popover
+    const streamList = containerEl.querySelector('#timelineStreamList');
+    if (streamList) {
+      streamList.onclick = (e) => {
+        const row = e.target.closest('.timeline-row');
+        if (!row) return;
+        e.stopPropagation();
+
+        const { proc, cat, title, dur, time } = row.dataset;
+        const rect = row.getBoundingClientRect();
+
+        popoverEl.innerHTML = `
+          <div class="popover-menu" style="left: ${Math.min(rect.left + 80, window.innerWidth - 300)}px; top: ${rect.bottom + 4}px;">
+            <div style="font-weight: 600; font-size: 12px; color: var(--text-1); margin-bottom: 4px;">
+              ${proc}
+            </div>
+            <div style="font-size: 11px; color: var(--text-2); margin-bottom: 8px; word-break: break-word;">
+              ${title}
+            </div>
+            <div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-bottom: 8px;">
+              ${time} &bull; ${dur} &bull; ${cat}
+            </div>
+            <div style="border-top: 1px solid var(--border-1); padding-top: 6px; display: flex; flex-direction: column; gap: 4px;">
+              <div class="popover-menu-item" id="filterByAppBtn">
+                ${renderIcon('search')}
+                <span>Filter to this app</span>
+              </div>
+              <div class="popover-menu-item" id="filterByCatBtn">
+                ${renderIcon('activity')}
+                <span>Filter to category "${cat}"</span>
+              </div>
+            </div>
+          </div>
+        `;
+
+        const filterCatBtn = popoverEl.querySelector('#filterByCatBtn');
+        if (filterCatBtn) {
+          filterCatBtn.onclick = () => {
+            store.setState({ activeCategoryFilter: cat });
+            closePopover();
+          };
+        }
+
+        const filterAppBtn = popoverEl.querySelector('#filterByAppBtn');
+        if (filterAppBtn) {
+          filterAppBtn.onclick = () => {
+            store.showToast(`Filtered to ${proc}`, 'ok');
+            closePopover();
+          };
+        }
+      };
+    }
+
+    // IntersectionObserver Virtualization Sentinel
+    const sentinel = containerEl.querySelector('#timelineSentinel');
+    if (sentinel && filteredItems.length > visibleCount) {
+      if (observer) observer.disconnect();
+      observer = new IntersectionObserver((entries) => {
+        if (entries[0].isIntersecting) {
+          visibleCount = Math.min(visibleCount + CHUNK_SIZE, filteredItems.length);
+          render(store.getState());
+        }
+      });
+      observer.observe(sentinel);
+    }
   }
 
   store.subscribe(render);

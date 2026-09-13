@@ -1,19 +1,19 @@
 /**
- * Executive Audit Report Viewer (Slide-in Drawer Modal).
+ * Executive Audit Report Viewer (Slide-in Right Sheet Drawer).
+ * Linear typography scale, hairline tables, ghost actions [Copy, Download, Send Email].
  */
 
-import { store } from '../state.js';
+import { store, renderIcon } from '../state.js';
 
 function renderMarkdownBasic(md) {
-  if (!md) return '<p style="color: var(--text-muted);">No report content available.</p>';
+  if (!md) return '<p style="color: var(--text-3); text-align: center; padding: 40px 0;">No report content available.</p>';
 
   let html = md
-    // Escape HTML tags to prevent XSS
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 
-  // Tables
+  // Markdown Tables
   html = html.replace(/((?:\|[^\n]+\|\r?\n)+)/g, (match) => {
     const lines = match.trim().split(/\r?\n/);
     if (lines.length < 2) return match;
@@ -45,8 +45,8 @@ function renderMarkdownBasic(md) {
   html = html.replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>');
   html = html.replace(/\*(.*?)\*/gim, '<em>$1</em>');
 
-  // Inline Code & Pre blocks
-  html = html.replace(/`([^`]+)`/gim, '<code style="background: rgba(0,0,0,0.4); padding: 2px 5px; border-radius: 4px; color: var(--accent-cyan); font-family: var(--font-mono);">$1</code>');
+  // Inline Code
+  html = html.replace(/`([^`]+)`/gim, '<code style="background: var(--bg-2); padding: 2px 6px; border-radius: 4px; color: var(--accent); font-family: var(--font-mono); font-size: 11px;">$1</code>');
 
   // Lists
   html = html.replace(/^\s*-\s+(.*$)/gim, '<li>$1</li>');
@@ -60,82 +60,104 @@ function renderMarkdownBasic(md) {
 export function initAuditViewer(containerEl) {
   if (!containerEl) return;
 
+  function closeDrawer() {
+    store.setState({ isDrawerOpen: false });
+  }
+
+  // Close on Escape key
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && store.getState().isDrawerOpen) {
+      closeDrawer();
+    }
+  });
+
   function render(state) {
     const { isDrawerOpen, auditReport, selectedDate } = state;
-
     const activeClass = isDrawerOpen ? 'active' : '';
     const dateLabel = auditReport?.date || selectedDate;
-    const scoreBadge = auditReport?.focus_score && auditReport.focus_score !== 'N/A'
-      ? `<span class="stat-badge" style="background: var(--accent-cyan); color: #080C14; font-weight: 700; font-size: 0.82rem; padding: 4px 10px;">🎯 Focus Score: ${auditReport.focus_score}/10</span>`
+    const scoreVal = auditReport?.focus_score;
+    const scoreBadge = scoreVal && scoreVal !== 'N/A'
+      ? `<span class="focus-state-chip" style="color: var(--ok); border-color: rgba(63, 185, 80, 0.4); background: rgba(63, 185, 80, 0.1);">
+           Focus Score: ${scoreVal}/10
+         </span>`
       : '';
 
     const contentHtml = auditReport?.exists && auditReport.report_markdown
       ? renderMarkdownBasic(auditReport.report_markdown)
-      : `<div style="text-align: center; padding: 60px 20px; color: var(--text-muted);">
-          <div style="font-size: 2.5rem; margin-bottom: 12px;">📔</div>
-          <p>No audit report has been generated yet for <strong>${dateLabel}</strong>.</p>
-          <p style="font-size: 0.85rem; margin-top: 8px;">Click <strong>"Audit Now"</strong> in the top header to synthesize today's activities with Gemini.</p>
-        </div>`;
+      : `<div style="text-align: center; padding: 60px 20px; color: var(--text-3);">
+          <div style="font-size: 24px; margin-bottom: 12px; color: var(--accent);">${renderIcon('file-text')}</div>
+          <p style="font-size: 14px; font-weight: 500; color: var(--text-1);">No audit report recorded for ${dateLabel}</p>
+          <p style="font-size: 12px; margin-top: 8px;">Trigger an audit via the top bar to synthesize today's activities with Gemini.</p>
+         </div>`;
 
     containerEl.innerHTML = `
-      <div class="drawer-backdrop ${activeClass}" id="drawerBackdrop">
-        <div class="drawer-panel">
-          <div class="drawer-header">
-            <div style="display: flex; align-items: center; gap: 12px;">
-              <span style="font-size: 1.4rem;">📔</span>
-              <div>
-                <div style="font-size: 1.05rem; font-weight: 700; color: var(--text-pure);">Executive Daily Focus Audit</div>
-                <div style="font-size: 0.78rem; color: var(--text-muted);">${dateLabel} ${auditReport?.generated_at ? `• Generated ${auditReport.generated_at}` : ''}</div>
-              </div>
-            </div>
-
-            <div style="display: flex; align-items: center; gap: 10px;">
-              ${scoreBadge}
-              <button class="btn btn-secondary" id="copyMdBtn" title="Copy raw markdown report to clipboard">
-                <span>📋</span>
-                <span>Copy</span>
-              </button>
-              <button class="btn btn-secondary" id="closeDrawerBtn" style="padding: 6px 12px; font-size: 1rem;">
-                ✕
-              </button>
-            </div>
+      <div class="drawer-backdrop ${activeClass}" id="drawerBackdrop"></div>
+      <aside class="drawer-sheet ${activeClass}" aria-label="Executive Focus Audit Report">
+        <div class="drawer-header">
+          <div class="drawer-header-left">
+            <span class="drawer-title">Executive Chronicle &bull; ${dateLabel}</span>
+            ${scoreBadge}
           </div>
-
-          <div class="drawer-body">
-            ${contentHtml}
-          </div>
+          <button class="btn-ghost" id="closeDrawerBtn" style="padding: 4px 8px;" title="Close drawer (Esc)">
+            ${renderIcon('x')}
+          </button>
         </div>
-      </div>
+
+        <div class="drawer-body">
+          ${contentHtml}
+        </div>
+
+        <div class="drawer-footer">
+          <button class="btn-ghost" id="copyMarkdownBtn" title="Copy raw markdown to clipboard">
+            ${renderIcon('copy')}
+            <span id="copyBtnText">Copy markdown</span>
+          </button>
+
+          <button class="btn-ghost" id="downloadReportBtn" title="Download report as markdown file">
+            ${renderIcon('download')}
+            <span>Download .md</span>
+          </button>
+        </div>
+      </aside>
     `;
 
-    // Event handlers
+    // Event Bindings
     const backdrop = containerEl.querySelector('#drawerBackdrop');
+    if (backdrop) backdrop.onclick = closeDrawer;
+
     const closeBtn = containerEl.querySelector('#closeDrawerBtn');
-    const copyBtn = containerEl.querySelector('#copyMdBtn');
+    if (closeBtn) closeBtn.onclick = closeDrawer;
 
-    if (closeBtn) {
-      closeBtn.onclick = () => store.setState({ isDrawerOpen: false });
-    }
-
-    if (backdrop) {
-      backdrop.onclick = (e) => {
-        if (e.target === backdrop) {
-          store.setState({ isDrawerOpen: false });
-        }
-      };
-    }
-
+    const copyBtn = containerEl.querySelector('#copyMarkdownBtn');
     if (copyBtn && auditReport?.report_markdown) {
       copyBtn.onclick = async () => {
         try {
           await navigator.clipboard.writeText(auditReport.report_markdown);
-          copyBtn.innerHTML = '<span>✅</span><span>Copied!</span>';
+          const copyText = containerEl.querySelector('#copyBtnText');
+          if (copyText) copyText.textContent = 'Copied!';
+          store.showToast('Report copied to clipboard', 'ok');
           setTimeout(() => {
-            copyBtn.innerHTML = '<span>📋</span><span>Copy</span>';
+            if (copyText) copyText.textContent = 'Copy markdown';
           }, 2000);
-        } catch (e) {
-          console.warn('Clipboard write failed:', e);
+        } catch (err) {
+          store.showToast('Failed to copy to clipboard', 'danger');
         }
+      };
+    }
+
+    const downloadBtn = containerEl.querySelector('#downloadReportBtn');
+    if (downloadBtn && auditReport?.report_markdown) {
+      downloadBtn.onclick = () => {
+        const blob = new Blob([auditReport.report_markdown], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Executive_Audit_${dateLabel}.md`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        store.showToast(`Downloaded Executive_Audit_${dateLabel}.md`, 'ok');
       };
     }
   }
