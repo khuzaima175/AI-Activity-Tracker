@@ -79,6 +79,16 @@ class ActivityStorage:
 
         return self._default_schema()
 
+    def reload(self) -> Dict[str, Any]:
+        """Reload the latest data from the temp file on disk into memory."""
+        with self._lock:
+            self.current_data = self._load_or_initialize()
+            return self.current_data
+
+    def _load_or_init(self) -> Dict[str, Any]:
+        """Alias for reload()."""
+        return self.reload()
+
     def check_for_unaudited_previous_day(self) -> Optional[Dict[str, Any]]:
         """Check if temp_today.json contains un-audited data from a previous day.
 

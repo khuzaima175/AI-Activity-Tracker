@@ -577,13 +577,17 @@ def main():
         if args.watch:
             try:
                 while True:
-                    storage._load_or_init()
+                    storage.reload()
                     os.system("cls" if os.name == "nt" else "clear")
                     print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit)
                     print(f"\n[🔄 Live Watch Mode] Updating every {args.interval}s │ Press Ctrl+C to exit")
                     time.sleep(args.interval)
             except KeyboardInterrupt:
                 print("\n[Exited Live Watch Mode]")
+            except Exception as e:
+                print(f"\n[Error in Live Watch]: {e}")
+                import traceback
+                traceback.print_exc()
             return
         else:
             print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit)
