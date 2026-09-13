@@ -242,17 +242,25 @@ def is_educational_content(self, title: str) -> bool:
 
 ---
 
-## 📊 Feature 7: Executive CLI Dashboard (`--status`)
+## 📊 Feature 7: Executive CLI Dashboard (`--status` & `--status --watch`)
 
 ### Problem It Solves
-The raw status dump previously printed 50+ lines of raw 5-second window titles, making it noisy and unreadable in terminal windows.
+1. **Noisy Terminal Dumps**: The raw status dump previously printed 50+ lines of raw 5-second window titles, making it noisy and unreadable in terminal windows.
+2. **Static Snapshots vs Live Monitoring**: Previously, checking progress required repeatedly re-running `python main.py --status` or clicking `status.bat` every few minutes, interrupting focus.
+3. **In-Memory Cache vs Disk Staleness**: When watching in a continuous terminal loop, a naive process reading from an in-memory `ActivityStorage` instance would repeatedly display stale cached data unless explicitly told to reload latest metrics written to `data/temp_today.json` by the background sensory daemon.
 
-### Implementation in Core ([main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py))
+### Implementation in Core ([main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py) & [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py))
 
 - **ASCII Progress Bars**: `_render_ascii_bar(pct, width=16)` visualizes time allocation across high-level categories (Browsing, Media, Gaming, Code & Engineering, Offline/Rest).
 - **Tab Noise Collapsing**: Any window title with $<1\text{ minute}$ of total duration is collapsed into:
   `└─ + N quick glance tabs (< 1m each, Xm total)`
 - **Contiguous Timeline Fusion**: Contiguous timeline events are consolidated and Badged with category icons (`💻 Code`, `🎮 Gaming`, `📺 Media`, `🌐 Browsing`, `🔒 Protected`).
+- **Live Watch Mode (`--watch` / `-w`, `--interval <N>`)**:
+  - `status.bat` launches `python main.py --status --watch` by default.
+  - On every interval tick (default: 5 seconds), it calls `storage.reload()` which re-reads `data/temp_today.json` under `self._lock` and updates `self.current_data` in memory.
+  - Clears console via `cls` (Windows) or `clear` (Unix), and re-renders the live executive dashboard with active durations, fragmentation index, and chronological timeline.
+  - Wrapped in defensive `try / except Exception as e:` with `traceback.print_exc()` to prevent unhandled exceptions from erasing the console buffer into an empty screen.
+- **Dual-Date Yesterday Fallback**: `storage.get_yesterday_data()` checks both logical yesterday (offset by the 04:00 AM biological cutoff) and calendar yesterday (`date.today() - timedelta(days=1)`) ensuring continuous status checks across midnight and test runs.
 
 ---
 

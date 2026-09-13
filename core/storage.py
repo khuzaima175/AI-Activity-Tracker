@@ -368,6 +368,11 @@ class ActivityStorage:
             current_logical_dt = datetime.now() - timedelta(hours=cutoff)
             yesterday_str = (current_logical_dt.date() - timedelta(days=1)).isoformat()
             archive_path = self.archive_folder / f"activity_{yesterday_str}.json"
+            if not archive_path.exists():
+                cal_yesterday_str = (date.today() - timedelta(days=1)).isoformat()
+                cal_archive_path = self.archive_folder / f"activity_{cal_yesterday_str}.json"
+                if cal_archive_path.exists():
+                    archive_path = cal_archive_path
             if archive_path.exists():
                 try:
                     with open(archive_path, "r", encoding="utf-8") as f:

@@ -250,11 +250,20 @@ python setup_autostart.py
 
 ### CLI Commands
 ```bash
-# Launch the Linear-grade web dashboard & SSE live stream
+# Launch the Linear-grade web dashboard & SSE live stream (auto-boots tracker daemon)
 python main.py --web
 
-# Check today's logged metrics and exact chronological timeline in terminal
+# Check today's logged metrics and chronological timeline in terminal (snapshot)
 python main.py --status
+
+# Live Watch Mode: dynamic terminal monitor refreshing every 5s (used by status.bat)
+python main.py --status --watch
+# or with custom refresh interval (e.g. every 2 seconds):
+python main.py --status --watch --interval 2
+
+# Inspect yesterday's metrics or filter by recent hours
+python main.py --status --yesterday
+python main.py --status --hours 4
 
 # Force an immediate Gemini audit and send to email
 python main.py --audit-now

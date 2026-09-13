@@ -203,7 +203,30 @@
   - Implemented `core/cloud_sync.py` and `web/supabase/schema.sql` syncing ONLY distilled macro-sessions (~20-40 rows/day) and 1 daily chronicle row (< 365 rows/year) with offline-resilient queuing in `data/pending_sync.json`.
   - Added `--web` standalone option, daemon thread web server auto-launch, "Open Web Dashboard" menu item in system tray, and `start_auditor.bat`.
   - Added comprehensive test suite in [tests/test_web_api.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_web_api.py).
-- **Files Modified**: [requirements.txt](file:///g:/Important%20Projects/AI%20activity%20Tracker/requirements.txt), [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [core/tray.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/tray.py), [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [start_auditor.bat](file:///g:/Important%20Projects/AI%20activity%20Tracker/start_auditor.bat), `web/*`, `core/cloud_sync.py`, [tests/test_web_api.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_web_api.py).
+#### 18. Timeline Stream UI Overhaul & Mobile 2-Line Row Layout
+- **Goal/Problem**: When filtering by categories (e.g. `Utilities & Downloads`), the single-row timeline header squished the dynamic filter badge into an awkward 2-line pill and compressed the "Jump to Now" button so severely that its text fractured into a vertical 3-line column (`Jump \n to \n Now`). On narrow mobile screens (<768px), process titles had only 40% width.
+- **How It Was Solved**:
+  - Decoupled the header into `.timeline-header-main` (Title, Badges, Density, Jump) and `.timeline-filter-bar` (Category indicator, clear button, reset link) spanning the full width underneath.
+  - Added `white-space: nowrap; flex-shrink: 0;` to `.timeline-jump-btn` to prevent text splitting.
+  - Implemented mobile 2-line responsive row layout at `max-width: 768px` in `components.css`: Line 1 displays Process Name & category badge at 100% width; Line 2 displays duration badge, timestamp interval, and relative time pill.
+  - Added high-specificity `height: auto !important; min-height: 38px;` override for `.density-compact` on mobile.
+- **Files Modified**: `web/js/components/timeline_stream.js`, `web/css/components.css`, `FEATURE_EXPLAINER_AND_LEARNINGS.md`.
+
+#### 19. Python Function-Level Name Binding Fix & Daemon Auto-Tracking
+- **Goal/Problem**: The tracker daemon failed to boot with `UnboundLocalError: cannot access local variable 'threading' where it is not associated with a value` at line 622 because a late `import threading` was placed inside `main()`. Furthermore, running `python main.py --web` only launched the web server and failed to boot the background sensory engine if it wasn't already running.
+- **How It Was Solved**:
+  - Hoisted `import threading` to the top-level module imports in `main.py`, fixing Python's compile-time function-level name binding trap (Bug Clue 12).
+  - In `main.py`, enhanced `--web` to automatically spawn the sensory engine daemon in a daemon thread if no active PID lock is detected, guaranteeing tracking runs out-of-the-box.
+- **Files Modified**: [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), `FEATURE_EXPLAINER_AND_LEARNINGS.md`.
+
+#### 20. CLI Live Watch Mode & ActivityStorage Dynamic Reload (`storage.reload()`)
+- **Goal/Problem**: `status.bat` was static. Adding a live watch loop (`--status --watch`) caused the terminal to clear (`cls`) and immediately exit to `Press any key to continue . . .` with a completely black/empty screen because `ActivityStorage` lacked a public `_load_or_init()` or `reload()` method, throwing `AttributeError`.
+- **How It Was Solved**:
+  - In [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), implemented thread-safe `reload()` and alias `_load_or_init()` that re-reads `data/temp_today.json` under `self._lock` and updates `self.current_data`.
+  - In [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), wrapped the watch loop in a defensive `try / except Exception as e:` block with `traceback.print_exc()` to ensure crashes never vanish behind `cls`.
+  - Added calendar yesterday fallback in `storage.get_yesterday_data()` so unit tests and midnight queries seamlessly locate archives across the 04:00 AM biological boundary.
+  - Documented in Bug Clue 13 in `FEATURE_EXPLAINER_AND_LEARNINGS.md`.
+- **Files Modified**: [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [status.bat](file:///g:/Important%20Projects/AI%20activity%20Tracker/status.bat), all documentation files.
 
 ---
 
@@ -221,7 +244,7 @@
 | **Path & Username Scrubber** | ✅ **Working** | `_scrub_file_paths()` strips OS username, drive letters, and full file paths before storage and Gemini prompt. |
 | **Biological Day (04:00 AM)**| ✅ **Working** | Anchors daily tracking at 04:00 AM cutoff hour; late night coding sessions preserved in cohesive daily files. |
 | **Full Day Terminal Stream** | ✅ **Working** | Fixed `[-25:]` truncation in `--status`; renders complete 24h timeline partitioned by session phases. |
-| **Automated Test Suite** | ✅ **100% PASS** | **56/56 tests passing in ~0.38s** (`python -m unittest discover -s tests -p "test_*.py"`). |
+| **Automated Test Suite** | ✅ **100% PASS** | **61/61 tests passing in ~0.40s** (`python -m unittest discover -s tests -p "test_*.py"`). |
 | **Win32 Sensory Engine** | ✅ **Working** | Low-overhead 5s polling via `GetForegroundWindow` and `GetLastInputInfo`. |
 | **CoreAudio Playback Detection** | ✅ **Working** | Thread-safe CoreAudio state check via `pycaw`; relaxes idle limit to 30m during foreground playback. |
 | **Smart Media Awareness** | ✅ **Working** | 20m idle relaxation for YouTube, Netflix, VLC, Spotify when active. |
@@ -233,7 +256,7 @@
 | **Focus Guardian Nudges** | ✅ **Working** | Domain-boundary regex alerts with educational & channel whitelisting (no Dropbox/Box false alerts). |
 | **Inline CSS XHTML Email** | ✅ **Working** | Dark mode table layout with 100% Gmail/Outlook compatibility + plain-text part. |
 | **Single-Instance Daemon** | ✅ **Working** | PID lock file + process table filter ignoring wrapper shells. |
-| **Terminal Dashboard** | ✅ **Working** | `python main.py --status` renders ASCII bars, collapsed tabs, continuous night sprint banner, and full day phases. |
+| **Terminal Dashboard & Live Watch** | ✅ **Working** | `status.bat` & `python main.py --status --watch` render live auto-refreshing dashboard every 5s with thread-safe `storage.reload()`. |
 | **Tray Icon Dashboard** | ✅ **Working** | Includes "View Today's Status", auto-audit schedule worker runs in background. |
 
 ---

@@ -27,7 +27,7 @@
 14. [📐 Zero-Library Visualization Math (Day Ribbon, Radial Gauge, Sparklines)](#14-📐-zero-library-visualization-math-day-ribbon-radial-gauge-sparklines)
 15. [🛠️ The Developer Playbook: How to Add Any New Feature (Step-by-Step)](#15-🛠️-the-developer-playbook-how-to-add-any-new-feature-step-by-step)
 16. [🎤 The Interview & Portfolio Talking Points ("If Someone Asks How You Built This")](#16-🎤-the-interview--portfolio-talking-points-if-someone-asks-how-you-built-this)
-17. [🧠 The Bug Clue & Memory Bank (Clues 1 to 12)](#17-🧠-the-bug-clue--memory-bank-keep-this-for-future-projects)
+17. [🧠 The Bug Clue & Memory Bank (Clues 1 to 13)](#17-🧠-the-bug-clue--memory-bank-keep-this-for-future-projects)
 
 ---
 
@@ -844,4 +844,31 @@ Here are real bugs, why they happen, and the exact clues to remember them when w
   `UnboundLocalError: cannot access local variable 'threading' where it is not associated with a value` at line 622 (`web_thread = threading.Thread(...)`).
 * **Why it Happens in Python**: In Python, variable scope is determined at compile time for the entire function. If a name is imported or assigned *anywhere* inside a function (e.g. `import threading` at line 650 inside `main()`), Python treats `threading` as a **local variable throughout the entire body of `main()`**! When code earlier in the function (line 622) attempts to use `threading.Thread(...)`, Python throws `UnboundLocalError` because the local variable hasn't been assigned yet!
 * **The Clue / Fix**: **Always keep standard library imports at the very top of your module!** Never place `import <module>` inside a function if code earlier in that function or other helpers depend on it.
+
+---
+
+### 🧩 Bug Clue 13: The Missing Method & Cleared Screen Trap (AttributeError in CLI Live Watch)
+* **What Happened**: When launching `status.bat` or `python main.py --status --watch`, the terminal opened, flashed for a split second, and terminated with:
+  ```text
+  Press any key to continue . . .
+  ```
+  leaving the entire terminal completely blank, dark, and empty with zero status or error details!
+* **Why it Happened**:
+  1. **Missing Method (`AttributeError`)**: The watch loop inside `main.py` was written to call `storage._load_or_init()` on every tick. However, `ActivityStorage` in `core/storage.py` only had an internal private setup method named `_load_or_initialize()`. Neither `_load_or_init()` nor `reload()` existed as public methods. Calling `storage._load_or_init()` threw `AttributeError: 'ActivityStorage' object has no attribute '_load_or_init'`.
+  2. **The Cleared Screen Trap (`os.system("cls")`)**: Because the loop executed `os.system("cls")` on each tick and crashed before or right after, and `status.bat` closed with `pause`, Windows completely wiped the console buffer. The error traceback vanished in the screen clear, leaving behind only the lonely default `Press any key to continue . . .` prompt.
+* **The Clue / Fix**:
+  1. **Expose Explicit, Thread-Safe In-Memory Reload Methods**: Stateful singleton storage classes must expose a clean, public, thread-safe reload API that re-reads the JSON file from disk under `self._lock`:
+     ```python
+     def reload(self) -> Dict[str, Any]:
+         """Reload the latest data from the temp file on disk into memory."""
+         with self._lock:
+             self.current_data = self._load_or_initialize()
+             return self.current_data
+
+     def _load_or_init(self) -> Dict[str, Any]:
+         """Alias for reload() for backwards compatibility."""
+         return self.reload()
+     ```
+  2. **Defensive Error Boundaries in CLI Loops**: Never clear the screen in an infinite loop without wrapping the tick body in a `try / except Exception as e:` block with `traceback.print_exc()`. If an exception occurs, print the traceback loudly and pause *without* calling `cls`, so you or your user never face an empty black terminal screen.
+  3. **Dual-Date Fallback for Cutoff Hours (`get_yesterday_data`)**: When accessing previous days around boundary hours (e.g. 04:00 AM biological cutoff), always check both the logical yesterday date and the calendar yesterday date (`date.today() - timedelta(days=1)`) so unit tests and midnight queries never return `None`.
 
