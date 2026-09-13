@@ -27,7 +27,7 @@
 14. [📐 Zero-Library Visualization Math (Day Ribbon, Radial Gauge, Sparklines)](#14-📐-zero-library-visualization-math-day-ribbon-radial-gauge-sparklines)
 15. [🛠️ The Developer Playbook: How to Add Any New Feature (Step-by-Step)](#15-🛠️-the-developer-playbook-how-to-add-any-new-feature-step-by-step)
 16. [🎤 The Interview & Portfolio Talking Points ("If Someone Asks How You Built This")](#16-🎤-the-interview--portfolio-talking-points-if-someone-asks-how-you-built-this)
-17. [🧠 The Bug Clue & Memory Bank (Clues 1 to 11)](#17-🧠-the-bug-clue--memory-bank-keep-this-for-future-projects)
+17. [🧠 The Bug Clue & Memory Bank (Clues 1 to 12)](#17-🧠-the-bug-clue--memory-bank-keep-this-for-future-projects)
 
 ---
 
@@ -836,4 +836,12 @@ Here are real bugs, why they happen, and the exact clues to remember them when w
      }
      ```
   3. **High-Specificity Height Overrides for Mobile Wrapping**: If compact view sets `.timeline-list.density-compact .timeline-row { height: 32px; }`, mobile 2-line wrapping will fail unless overridden with `height: auto !important; min-height: 38px;`.
+
+---
+
+### 🧩 Bug Clue 12: Python's `UnboundLocalError` on Late Scoped Imports (The Silent Daemon Crash)
+* **What Happened**: The tracker daemon would crash immediately upon starting with:
+  `UnboundLocalError: cannot access local variable 'threading' where it is not associated with a value` at line 622 (`web_thread = threading.Thread(...)`).
+* **Why it Happens in Python**: In Python, variable scope is determined at compile time for the entire function. If a name is imported or assigned *anywhere* inside a function (e.g. `import threading` at line 650 inside `main()`), Python treats `threading` as a **local variable throughout the entire body of `main()`**! When code earlier in the function (line 622) attempts to use `threading.Thread(...)`, Python throws `UnboundLocalError` because the local variable hasn't been assigned yet!
+* **The Clue / Fix**: **Always keep standard library imports at the very top of your module!** Never place `import <module>` inside a function if code earlier in that function or other helpers depend on it.
 

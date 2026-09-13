@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import signal
 import sys
+import threading
 import time
 from typing import Optional
 
@@ -528,13 +529,45 @@ def main():
     auditor = DailyAuditor(config, storage)
     dispatcher = DeliveryDispatcher(config.delivery)
 
-    # Standalone Web Dashboard execution
+    # Web Dashboard execution
     if args.web:
         import uvicorn
         from web.app import create_app
+
+        # Start sensory tracking in background if another daemon instance is not running
+        pid_file = config.storage.temp_file_path.parent / "tracker.pid"
+        is_tracking = False
+        sensory = None
+        if acquire_pid_lock(pid_file):
+            handle_previous_day_recovery(config, storage, auditor, dispatcher)
+
+            def on_day_change(yesterday_str: str):
+                try:
+                    prev_data = storage.get_current_data()
+                    if prev_data.get("total_tracked_seconds", 0) >= 30:
+                        res = auditor.audit_day_data(prev_data)
+                        dispatcher.dispatch(res)
+                except Exception as err:
+                    print(f"[Day Boundary] Error during day change audit: {err}")
+
+            sensory = SensoryEngine(config, storage, on_day_change=on_day_change)
+            setup_fast_shutdown_handler(sensory, storage, pid_file=pid_file)
+            sensory.start(background=True)
+            is_tracking = True
+            print(f"🚀 Sensory Tracking Engine active in background (saving to {config.storage.temp_file_path})")
+        else:
+            print("[Notice] Background tracking daemon is already active.")
+
         print(f"🌐 Launching Silent AI Daily Auditor Web Dashboard on http://{config.web.host}:{config.web.port} ...")
         app_inst = create_app(config)
-        uvicorn.run(app_inst, host=config.web.host, port=config.web.port, log_level="info")
+        try:
+            uvicorn.run(app_inst, host=config.web.host, port=config.web.port, log_level="info")
+        finally:
+            if is_tracking and sensory:
+                print("\n[Stopping] Flushing sensory state to disk...")
+                sensory.stop()
+                storage.flush()
+                release_pid_lock(pid_file)
         return
 
     # Quick actions (do not require daemon PID lock)
@@ -646,8 +679,6 @@ def main():
                     print(f"[Schedule] Audit error: {e}")
         else:
             auto_report_done_today = False
-
-    import threading
 
     def _schedule_loop():
         while True:
