@@ -27,6 +27,7 @@ export function initTimelineStream(containerEl) {
   let lastTimelineDensity = null;
   let lastSelectedDate = null;
   let isJumping = false;
+  let hasAutoJumpedToday = false;
 
   function closePopover() {
     popoverEl.innerHTML = '';
@@ -52,6 +53,9 @@ export function initTimelineStream(containerEl) {
 
     if (selectedDate !== lastSelectedDate) {
       visibleCount = CHUNK_SIZE;
+      if (selectedDate !== 'today') {
+        hasAutoJumpedToday = false;
+      }
     }
 
     lastTimelineData = timelineData;
@@ -96,6 +100,13 @@ export function initTimelineStream(containerEl) {
       filteredItems = allItems.filter((i) => i.category === activeCategoryFilter);
     }
     flattenedRows = filteredItems;
+
+    const isToday = !selectedDate || selectedDate === 'today';
+    const shouldInitialJump = isToday && !hasAutoJumpedToday && timelineData && filteredItems.length > 0;
+    if (shouldInitialJump) {
+      hasAutoJumpedToday = true;
+      visibleCount = filteredItems.length;
+    }
 
     // Reset pagination chunk on filter or date change
     const visibleItems = filteredItems.slice(0, visibleCount);
@@ -239,10 +250,16 @@ export function initTimelineStream(containerEl) {
       </div>
     `;
 
-    // Restore scroll position after DOM replacement if not mid-jump
+    // Restore scroll position after DOM replacement or auto-scroll to bottom on initial today load
     const newScrollWrapper = containerEl.querySelector('.timeline-scroll-wrapper');
-    if (newScrollWrapper && !isJumping && prevScrollTop > 0) {
-      newScrollWrapper.scrollTop = prevScrollTop;
+    if (newScrollWrapper) {
+      if (shouldInitialJump) {
+        requestAnimationFrame(() => {
+          if (newScrollWrapper) newScrollWrapper.scrollTop = newScrollWrapper.scrollHeight;
+        });
+      } else if (!isJumping && prevScrollTop > 0) {
+        newScrollWrapper.scrollTop = prevScrollTop;
+      }
     }
 
     // ------------------------------------------------------------------------

@@ -16,10 +16,12 @@ import os
 from pathlib import Path
 import re
 import signal
+import socket
 import sys
 import threading
 import time
 from typing import Optional
+import webbrowser
 
 # Ensure Windows console / pythonw handles standard streams gracefully
 if sys.stdout is None:
@@ -559,6 +561,24 @@ def main():
             print(f"🚀 Sensory Tracking Engine active in background (saving to {config.storage.temp_file_path})")
         else:
             print("[Notice] Background tracking daemon is already active.")
+
+        # Check if dashboard server is already running on the configured port
+        port_in_use = False
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.settimeout(0.5)
+                port_in_use = (s.connect_ex((config.web.host, config.web.port)) == 0)
+        except Exception:
+            port_in_use = False
+
+        if port_in_use:
+            print(f"✅ Web Dashboard is already active on http://{config.web.host}:{config.web.port}")
+            print(f"Opening http://{config.web.host}:{config.web.port} in your browser...")
+            try:
+                webbrowser.open(f"http://{config.web.host}:{config.web.port}")
+            except Exception:
+                pass
+            return
 
         print(f"🌐 Launching Silent AI Daily Auditor Web Dashboard on http://{config.web.host}:{config.web.port} ...")
         app_inst = create_app(config)
