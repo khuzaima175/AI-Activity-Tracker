@@ -364,6 +364,9 @@ The local daemon exposes a high-performance, non-blocking ASGI web server at `ht
 
 #### 3. Virtualized 40-Row Chronological Stream ([timeline_stream.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/timeline_stream.js))
 - Employs an `IntersectionObserver` sentinel to paginate large days (180+ sessions) in 40-row increments.
+- **Uncompressed Header & Dedicated Filter Sub-Bar**: Decoupled the timeline header into `.timeline-header-main` (Title, Session Badge, Density Toggle, and a strictly single-line `.timeline-jump-btn` with `white-space: nowrap`) and a dedicated, full-width `.timeline-filter-bar` (Category Color Dot, Filter Name, `✕` Clear Button, and "Show all" link). Prevents control collision and vertical text fracturing.
+- **Responsive 2-Line Row Layout ($\le 768\text{px}$)**: Overrides compact/comfortable fixed row heights with `height: auto !important; min-height: 38px;` to give process titles 100% width on line 1, with timestamps, duration, and process name cleanly aligned on line 2.
+- **Bidirectional Filter Reset**: Users can clear active category filters directly from the timeline filter bar or via the interactive `.cat-filter-clear-badge` in the Category Allocation header.
 - **Scroll Retention & Jump to Now**: Retains exact scroll coordinates across state changes and locks smooth scrolling to `wrapper.scrollHeight` without mid-flight cancellation from background SSE ticks.
 - **Density Toggles**: Instant CSS class switching between `comfortable` (34px rows) and `compact` (26px rows).
 

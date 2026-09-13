@@ -27,7 +27,7 @@
 14. [📐 Zero-Library Visualization Math (Day Ribbon, Radial Gauge, Sparklines)](#14-📐-zero-library-visualization-math-day-ribbon-radial-gauge-sparklines)
 15. [🛠️ The Developer Playbook: How to Add Any New Feature (Step-by-Step)](#15-🛠️-the-developer-playbook-how-to-add-any-new-feature-step-by-step)
 16. [🎤 The Interview & Portfolio Talking Points ("If Someone Asks How You Built This")](#16-🎤-the-interview--portfolio-talking-points-if-someone-asks-how-you-built-this)
-17. [🧠 The Bug Clue & Memory Bank (Clues 1 to 10)](#17-🧠-the-bug-clue--memory-bank-keep-this-for-future-projects)
+17. [🧠 The Bug Clue & Memory Bank (Clues 1 to 11)](#17-🧠-the-bug-clue--memory-bank-keep-this-for-future-projects)
 
 ---
 
@@ -817,4 +817,23 @@ Here are real bugs, why they happen, and the exact clues to remember them when w
     white-space: nowrap;
   }
   ```
+
+---
+
+### 🧩 Bug Clue 11: Header Control Squeeze & 3-Line Button Fracture (The Dynamic Filter Trap)
+* **What Happened**: When choosing a category filter (e.g. `Utilities & Downloads`), the timeline header looked crushed. The active filter chip wrapped awkwardly into a bloated 2-line pill (`Utilities & \n Downloads ✕`), and the "Jump to Now" button on the right was compressed so violently that its text fractured into a 3-line vertical stack (`Jump \n to \n Now`)!
+* **Why it Happens**: In a single flex header row with `justify-content: space-between` and default `flex-wrap: nowrap`, dynamically injecting a filter chip steals horizontal space from adjacent controls. If buttons lack `white-space: nowrap; flex-shrink: 0;`, the browser squishes the button's inline box, wrapping each word vertically.
+* **The Clue / Fix**:
+  1. **Decouple Dynamic Filters into an Independent Sub-Bar**: Never jam temporary filter badges into the primary title/controls row. Decouple the header into `.timeline-header-main` (Title, Badge, Density, Jump) and `.timeline-filter-bar` (Category Dot, Name, Clear Button, Reset Link) spanning the full width beneath.
+  2. **Mandatory `white-space: nowrap` & `flex-shrink: 0` on Action Buttons**:
+     ```css
+     .timeline-jump-btn {
+       display: inline-flex;
+       align-items: center;
+       gap: 5px;
+       white-space: nowrap;
+       flex-shrink: 0;
+     }
+     ```
+  3. **High-Specificity Height Overrides for Mobile Wrapping**: If compact view sets `.timeline-list.density-compact .timeline-row { height: 32px; }`, mobile 2-line wrapping will fail unless overridden with `height: auto !important; min-height: 38px;`.
 

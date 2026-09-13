@@ -302,9 +302,14 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
             <div class="panel-title-group">
               <span class="panel-title">Category Allocation</span>
             </div>
-            <span class="panel-overline">
-              ${activeCategoryFilter ? `Filter: ${activeCategoryFilter}` : 'Click to filter timeline'}
-            </span>
+            ${activeCategoryFilter ? `
+              <button class="cat-filter-clear-badge" id="catFilterClearBtn" type="button" title="Click to clear filter (${activeCategoryFilter})" aria-label="Clear filter">
+                <span>Filter: ${activeCategoryFilter}</span>
+                <span class="filter-badge-x">✕</span>
+              </button>
+            ` : `
+              <span class="panel-overline">Click to filter timeline</span>
+            `}
           </div>
 
           <div class="cat-stacked-bar-container">
@@ -320,7 +325,16 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
       // Bind Click-to-Filter and Keyboard A11y
       const catCard = categoryContainer.querySelector('#categoryAllocationCard');
       if (catCard) {
+        const catClearBtn = catCard.querySelector('#catFilterClearBtn');
+        if (catClearBtn) {
+          catClearBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            store.setState({ activeCategoryFilter: null });
+          });
+        }
+
         const toggleFilter = (target) => {
+          if (target.closest('#catFilterClearBtn')) return;
           const row = target.closest('.cat-legend-row, .cat-stacked-seg');
           if (row) {
             const catName = row.dataset.cat;

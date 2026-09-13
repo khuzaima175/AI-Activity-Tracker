@@ -157,16 +157,28 @@ export function initTimelineStream(containerEl) {
       `;
     });
 
-    // Header Controls (Filter chips, density toggle, Jump to Now)
-    let filterChipHtml = '';
+    // Filter meta for active category
+    const catMeta = activeCategoryFilter ? getCategoryMeta(activeCategoryFilter) : null;
+    const catColor = catMeta ? catMeta.hex : 'var(--accent)';
+
+    // Dedicated Active Filter Bar (shown when a category is selected)
+    let filterBarHtml = '';
     if (activeCategoryFilter) {
-      filterChipHtml = `
-        <span class="timeline-filter-chip">
-          <span>${activeCategoryFilter}</span>
-          <button id="clearFilterBtn" type="button" title="Clear category filter">
-            ${renderIcon('x')}
+      filterBarHtml = `
+        <div class="timeline-filter-bar">
+          <div class="timeline-filter-chip-active">
+            <span class="filter-chip-dot" style="background-color: ${catColor};"></span>
+            <span class="filter-chip-text">
+              Filtered by: <strong>${activeCategoryFilter}</strong>
+            </span>
+            <button id="clearFilterBtn" type="button" class="filter-chip-remove" title="Clear filter (${activeCategoryFilter})" aria-label="Clear filter">
+              ${renderIcon('x')}
+            </button>
+          </div>
+          <button id="clearFilterLink" type="button" class="filter-reset-link" title="Show all categories">
+            Show all (${allItems.length})
           </button>
-        </span>
+        </div>
       `;
     }
 
@@ -176,43 +188,46 @@ export function initTimelineStream(containerEl) {
 
     containerEl.innerHTML = `
       <div class="panel-card timeline-card-wrapper">
-        <div class="timeline-card-header">
-          <div class="panel-title-group">
-            <span class="panel-title">Timeline</span>
-            <span class="stat-badge" style="background: var(--bg-2); border: 1px solid var(--border-1); padding: 2px 8px; border-radius: var(--r-full); font-size: 11px; font-variant-numeric: tabular-nums;">
-              ${filteredItems.length} sessions
-            </span>
-            ${filterChipHtml}
-          </div>
-
-          <div class="timeline-controls-group">
-            <!-- Density Toggle with a11y -->
-            <div class="density-toggle-group">
-              <button class="density-btn ${timelineDensity === 'comfortable' ? 'active' : ''}"
-                      data-density="comfortable"
-                      type="button"
-                      aria-pressed="${timelineDensity === 'comfortable' ? 'true' : 'false'}"
-                      aria-label="Comfortable density">
-                Comfortable
-              </button>
-              <button class="density-btn ${timelineDensity === 'compact' ? 'active' : ''}"
-                      data-density="compact"
-                      type="button"
-                      aria-pressed="${timelineDensity === 'compact' ? 'true' : 'false'}"
-                      aria-label="Compact density">
-                Compact
-              </button>
+        <div class="timeline-card-header ${activeCategoryFilter ? 'has-active-filter' : ''}">
+          <div class="timeline-header-main">
+            <div class="panel-title-group">
+              <span class="panel-title">Timeline</span>
+              <span class="stat-badge" style="background: var(--bg-2); border: 1px solid var(--border-1); padding: 2px 8px; border-radius: var(--r-full); font-size: 11px; font-variant-numeric: tabular-nums;">
+                ${filteredItems.length} ${filteredItems.length === 1 ? 'session' : 'sessions'}
+              </span>
             </div>
 
-            <!-- Jump to Now (if today) -->
-            ${
-              selectedDate === 'today'
-                ? `<button class="btn-ghost" id="jumpToNowBtn" type="button" style="padding: 2px 8px; font-size: 11px;">
-                    ${renderIcon('activity')} Jump to Now
-                   </button>`
-                : ''
-            }
+            <div class="timeline-controls-group">
+              <!-- Density Toggle with a11y -->
+              <div class="density-toggle-group" role="group" aria-label="Row density">
+                <button class="density-btn ${timelineDensity === 'comfortable' ? 'active' : ''}"
+                        data-density="comfortable"
+                        type="button"
+                        aria-pressed="${timelineDensity === 'comfortable' ? 'true' : 'false'}"
+                        title="Comfortable row density">
+                  Comfortable
+                </button>
+                <button class="density-btn ${timelineDensity === 'compact' ? 'active' : ''}"
+                        data-density="compact"
+                        type="button"
+                        aria-pressed="${timelineDensity === 'compact' ? 'true' : 'false'}"
+                        title="Compact row density">
+                  Compact
+                </button>
+              </div>
+
+              <!-- Jump to Now (if today) -->
+              ${
+                selectedDate === 'today'
+                  ? `<button class="timeline-jump-btn" id="jumpToNowBtn" type="button" title="Jump to latest events">
+                      ${renderIcon('activity')} <span>Jump to now</span>
+                     </button>`
+                  : ''
+              }
+            </div>
           </div>
+
+          ${filterBarHtml}
         </div>
 
         <div class="timeline-scroll-wrapper">
@@ -234,10 +249,17 @@ export function initTimelineStream(containerEl) {
     // Event Handlers & Virtualization Sentinel
     // ------------------------------------------------------------------------
 
-    // Clear filter button
+    // Clear filter buttons (both chip X and reset link)
     const clearBtn = containerEl.querySelector('#clearFilterBtn');
     if (clearBtn) {
       clearBtn.onclick = (e) => {
+        e.stopPropagation();
+        store.setState({ activeCategoryFilter: null });
+      };
+    }
+    const clearLink = containerEl.querySelector('#clearFilterLink');
+    if (clearLink) {
+      clearLink.onclick = (e) => {
         e.stopPropagation();
         store.setState({ activeCategoryFilter: null });
       };

@@ -668,43 +668,116 @@ svg.icon, .icon {
    -------------------------------------------------------------------------- */
 .timeline-card-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: var(--space-2);
   padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--border-1);
   margin-bottom: var(--space-3);
+}
+
+.timeline-header-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
 }
 
 .timeline-controls-group {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  flex-shrink: 0;
 }
 
-.timeline-filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: var(--r-full);
-  background: var(--accent-soft);
-  border: 1px solid rgba(94, 106, 210, 0.3);
-  color: var(--text-1);
-  font-size: 11px;
-}
-
-.timeline-filter-chip button {
-  background: none;
-  border: none;
-  color: var(--text-2);
-  cursor: pointer;
+/* Dedicated Active Filter Bar */
+.timeline-filter-bar {
   display: flex;
   align-items: center;
-  padding: 0;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  background: var(--bg-2);
+  border: 1px solid var(--border-1);
+  animation: fadeInFilter 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.timeline-filter-chip button:hover {
+@keyframes fadeInFilter {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.timeline-filter-chip-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--text-2);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.filter-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  flex-shrink: 0;
+}
+
+.filter-chip-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+
+.filter-chip-text strong {
   color: var(--text-1);
+  font-weight: 600;
+}
+
+.filter-chip-remove {
+  background: none;
+  border: none;
+  color: var(--text-3);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  margin-left: 2px;
+  border-radius: 3px;
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+  flex-shrink: 0;
+}
+
+.filter-chip-remove:hover {
+  color: var(--text-1);
+  background: var(--bg-3);
+}
+
+.filter-chip-remove svg {
+  width: 12px;
+  height: 12px;
+}
+
+.filter-reset-link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: opacity var(--transition-fast);
+}
+
+.filter-reset-link:hover {
+  opacity: 0.8;
+  text-decoration: underline;
 }
 
 /* Density Toggle Segmented Button */
@@ -714,6 +787,8 @@ svg.icon, .icon {
   border: 1px solid var(--border-1);
   border-radius: var(--r-sm);
   padding: 2px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .density-btn {
@@ -725,12 +800,45 @@ svg.icon, .icon {
   padding: 2px 8px;
   border-radius: 4px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: color var(--transition-fast), background-color var(--transition-fast);
 }
 
 .density-btn.active {
   background: var(--bg-3);
   color: var(--text-1);
+}
+
+/* Jump to Now Button (Strictly uncompressed, single-line) */
+.timeline-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: var(--r-sm);
+  background: var(--bg-2);
+  border: 1px solid var(--border-1);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.timeline-jump-btn:hover {
+  color: var(--text-1);
+  background: var(--bg-3);
+  border-color: var(--border-2);
+}
+
+.timeline-jump-btn svg {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+  flex-shrink: 0;
 }
 
 /* Virtualized Timeline Container */
@@ -1443,8 +1551,61 @@ svg.icon, .icon {
 }
 
 /* --------------------------------------------------------------------------
-   12. Mobile Layout Refinements (<=640px)
+   12. Mobile & Tablet Responsive Refinements (<=768px & <=640px)
    -------------------------------------------------------------------------- */
+@media (max-width: 768px) {
+  /* 2-line layout for Timeline rows on mobile and narrow tablet views */
+  .timeline-list.density-comfortable .timeline-row,
+  .timeline-list.density-compact .timeline-row,
+  .timeline-list .timeline-row {
+    height: auto !important;
+    min-height: 38px;
+    padding: 6px 10px 6px 12px;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 3px 6px;
+  }
+  .timeline-icon-col {
+    order: 1;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+  .timeline-title-col {
+    order: 2;
+    flex: 1;
+    min-width: 0;
+    width: calc(100% - 24px);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .timeline-time-col {
+    order: 3;
+    width: auto;
+    font-size: 11px;
+    margin-left: 20px; /* aligns directly below title */
+    color: var(--text-3);
+  }
+  .timeline-dur-col {
+    order: 4;
+    width: auto;
+    font-size: 11px;
+    text-align: left;
+    color: var(--text-3);
+  }
+  .timeline-app-col {
+    order: 5;
+    width: auto;
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+}
+
 @media (max-width: 640px) {
   .timeline-card-wrapper, .top-apps-card-wrapper {
     height: 480px;
@@ -1452,40 +1613,6 @@ svg.icon, .icon {
   }
   .timeline-scroll-wrapper, .top-apps-scroll-wrapper {
     max-height: calc(480px - 50px);
-  }
-
-  /* 2-line layout for Timeline rows on mobile */
-  .timeline-list .timeline-row {
-    height: auto;
-    min-height: 44px;
-    padding: 6px 10px;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .timeline-title-col {
-    order: 1;
-    width: calc(100% - 24px);
-    font-size: 12px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .timeline-time-col {
-    order: 2;
-    width: auto;
-    font-size: 11px;
-  }
-  .timeline-dur-col {
-    order: 3;
-    width: auto;
-    font-size: 11px;
-    text-align: left;
-  }
-  .timeline-app-col {
-    order: 4;
-    width: auto;
-    margin-left: auto;
-    font-size: 11px;
   }
 
   /* Focus Card adjustments on mobile */
@@ -1509,6 +1636,60 @@ svg.icon, .icon {
   .focus-card-body {
     gap: var(--space-3);
   }
+}
+
+@media (max-width: 520px) {
+  .timeline-header-main {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .timeline-controls-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .density-toggle-group {
+    flex: 1;
+  }
+  .density-btn {
+    flex: 1;
+    text-align: center;
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+  .timeline-jump-btn {
+    flex-shrink: 0;
+  }
+  .timeline-filter-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+
+/* Category Allocation Clear Badge */
+.cat-filter-clear-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-2);
+  border: 1px solid var(--border-2);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 3px 8px;
+  border-radius: var(--r-full);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+.cat-filter-clear-badge:hover {
+  background: var(--bg-3);
+  border-color: var(--accent);
+  color: var(--text-1);
+}
+.cat-filter-clear-badge .filter-badge-x {
+  font-size: 10px;
+  opacity: 0.8;
 }
 
 /* --------------------------------------------------------------------------

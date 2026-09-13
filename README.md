@@ -39,7 +39,7 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 - 🛡️ **Next-Boot Crash Recovery**: If your PC shuts down abruptly or loses power, the tracker flushes locally in <10ms. On next boot, it automatically audits yesterday's un-audited activity, sends your report, and archives the day cleanly.
 - 🌐 **Linear-Grade Web Dashboard & Mobile Platform**: Complete local & cloud web interface inspired by Linear, Vercel, and Raycast (`http://localhost:8420` via `python main.py --web`).
   - **The "Alive Layer"**: 48px Biological Day Activity Ribbon with live "Now" hairline, 120° Radial Focus & Cognitive Stability Gauge, 7-day trend sparklines, and interactive Category Allocation bar.
-  - **40-Row Virtualized Timeline**: IntersectionObserver chunking, density toggles (Comfortable vs Compact), category filtering, and "Jump to Now" smooth navigation.
+  - **40-Row Virtualized Timeline**: IntersectionObserver chunking, density toggles (Comfortable vs Compact), uncompressed header with dedicated active filter sub-bar, responsive 2-line mobile row layout, and "Jump to Now" smooth navigation.
   - **Mobile-First Responsive UX ($\le 640\text{px}$)**: 48px header with "Silent Auditor" compact brand, slide-up bottom-sheet date picker, and 56px fixed native app bottom navigation bar.
   - **Zero-Latency Live Stream**: Server-Sent Events (SSE) active window stream with debounced rAF batching.
   - **Cloud-Ready Deployment**: Preconfigured `vercel.json` for zero-build static edge hosting, paired with a dual `local`/`cloud` `TransportAdapter` in `web/static/js/api.js` ready for Supabase sync.
