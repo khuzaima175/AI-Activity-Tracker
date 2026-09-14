@@ -48,7 +48,7 @@ export function initSettingsViewer(containerEl) {
             </div>
             <div class="settings-row">
               <span class="settings-label">AFK Screen Break Threshold</span>
-              <span class="settings-value">180s (3 minutes)</span>
+              <span class="settings-value">180s (3m) &bull; Meeting: 1800s (30m)</span>
             </div>
             <div class="settings-row">
               <span class="settings-label">Biological Day Cycle</span>
@@ -92,7 +92,7 @@ export function initSettingsViewer(containerEl) {
             </div>
             <div class="settings-row">
               <span class="settings-label">Daily Archives Folder</span>
-              <span class="settings-value">daily_logs/</span>
+              <span class="settings-value">data/archive/ &bull; daily_logs/</span>
             </div>
             <div style="margin-top: 12px; display: flex; gap: 8px;">
               <button class="btn-ghost" id="exportDataBtn" style="font-size: 12px;">
@@ -110,11 +110,11 @@ export function initSettingsViewer(containerEl) {
             </div>
             <div class="settings-row">
               <span class="settings-label">LLM Reasoning Engine</span>
-              <span class="settings-value">Gemini 2.5 Flash</span>
+              <span class="settings-value">Gemini 3.5 Flash Lite</span>
             </div>
             <div class="settings-row">
               <span class="settings-label">Automated Audit Schedule</span>
-              <span class="settings-value">Nightly @ 11:59 PM</span>
+              <span class="settings-value">Nightly @ 04:00 AM (Rollover)</span>
             </div>
             <div class="settings-row">
               <span class="settings-label">Dispatch Channels</span>

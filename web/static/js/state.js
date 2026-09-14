@@ -79,6 +79,7 @@ class AppStore {
       isDrawerOpen: false,
       isSettingsOpen: false,
       activeCategoryFilter: null,
+      activeAppFilter: null,
       timelineDensity: localStorage.getItem('agy_timeline_density') || 'comfortable',
       activeNavRoute: 'today',
       toast: null,

@@ -1,7 +1,7 @@
 """Status API router for real-time metrics and system state."""
 
-from typing import List
-from fastapi import APIRouter
+from typing import List, Optional
+from fastapi import APIRouter, Query
 from web.schemas.timeline import StatusResponseSchema
 from web.services.timeline_service import get_timeline_service
 
@@ -9,10 +9,10 @@ router = APIRouter(prefix="/api/v1/status", tags=["Status"])
 
 
 @router.get("", response_model=StatusResponseSchema)
-def get_current_status():
-    """Retrieve today's real-time focus metrics, top applications, and cognitive flow state."""
+def get_current_status(date: Optional[str] = Query(None, description="YYYY-MM-DD or 'today'")):
+    """Retrieve today's real-time focus metrics or historical day's focus metrics."""
     service = get_timeline_service()
-    return service.get_status_payload()
+    return service.get_status_payload(target_date=date)
 
 
 @router.get("/dates", response_model=List[str])

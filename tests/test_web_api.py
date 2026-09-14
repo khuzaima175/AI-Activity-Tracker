@@ -58,6 +58,34 @@ class TestWebApi(unittest.TestCase):
         self.assertGreaterEqual(len(data["categories"]), 1)
 
     @patch("web.routers.status.get_timeline_service")
+    def test_get_status_historical_date_endpoint(self, mock_get_service):
+        mock_get_service.return_value = self.service
+        # Write an archived day
+        import json
+        archive_file = self.service.archive_folder / "activity_2026-09-10.json"
+        archive_payload = {
+            "date": "2026-09-10",
+            "total_tracked_seconds": 3600,
+            "afk_seconds": 600,
+            "activities": {"Code.exe": {"main.py": 3000}},
+            "timeline_blocks": [
+                {"start": "10:00", "end": "10:50", "process": "Code.exe", "title": "main.py", "duration_seconds": 3000},
+                {"start": "10:50", "end": "11:00", "process": "AFK", "title": "Away", "duration_seconds": 600}
+            ]
+        }
+        with open(archive_file, "w", encoding="utf-8") as f:
+            json.dump(archive_payload, f)
+
+        resp = self.client.get("/api/v1/status?date=2026-09-10")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["date"], "2026-09-10")
+        self.assertEqual(data["total_seconds"], 3600)
+        self.assertEqual(data["active_work_seconds"], 3000)
+        self.assertEqual(data["afk_seconds"], 600)
+        self.assertIsNone(data.get("active_window"))
+
+    @patch("web.routers.status.get_timeline_service")
     def test_get_status_dates_endpoint(self, mock_get_service):
         mock_get_service.return_value = self.service
         resp = self.client.get("/api/v1/status/dates")

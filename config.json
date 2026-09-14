@@ -3,7 +3,24 @@
     "tick_interval_seconds": 5,
     "idle_threshold_seconds": 180,
     "min_duration_seconds": 30,
-    "audio_idle_threshold_seconds": 1800
+    "audio_idle_threshold_seconds": 1800,
+    "meeting_idle_threshold_seconds": 1800,
+    "meeting_processes": [
+      "zoom.exe",
+      "teams.exe",
+      "ms-teams.exe",
+      "webexmta.exe",
+      "webex.exe",
+      "slack.exe"
+    ],
+    "meeting_keywords": [
+      "zoom meeting",
+      "google meet",
+      "microsoft teams",
+      "webex",
+      "huddle",
+      "meet.google.com"
+    ]
   },
   "privacy": {
     "ignored_apps": [

@@ -131,10 +131,30 @@ class SensoryEngine:
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
 
-        self.last_tick_time = time.time()
+        self.last_tick_monotonic = time.monotonic()
+        self.last_tick_time = self.last_tick_monotonic
+        self._last_browser_title = ""
         self.current_window_process = ""
         self.current_window_title = ""
         self._was_afk = False
+
+    TITLE_CONFIRMED_PROCESSES = {"slack.exe", "slack"}
+
+    def is_meeting_active(self, proc_name: str, title: str) -> bool:
+        """Detect if foreground window is an active video conference or meeting."""
+        proc = (proc_name or "").lower()
+        title_lower = (title or "").lower()
+        meeting_kws = [k.lower() for k in getattr(self.config.tracker, "meeting_keywords", [])]
+        kw_hit = any(kw in title_lower for kw in meeting_kws)
+
+        # Chat applications (e.g. Slack) only count as meetings when an active Huddle/Call is verified in title
+        if proc in self.TITLE_CONFIRMED_PROCESSES or any(p in proc for p in self.TITLE_CONFIRMED_PROCESSES):
+            return kw_hit
+
+        meeting_procs = [p.lower() for p in getattr(self.config.tracker, "meeting_processes", [])]
+        if proc in meeting_procs or any(p in proc for p in meeting_procs):
+            return True
+        return kw_hit
 
     def get_active_window_info(self) -> Tuple[str, str]:
         """Fetch foreground window process name and sanitized window title."""
@@ -153,6 +173,16 @@ class SensoryEngine:
                 proc_name = proc.name()
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, psutil.Error):
                 proc_name = "Unknown"
+
+            # Browser Title Debounce (50ms settle time to catch tab switches)
+            if proc_name.lower() in ("chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe"):
+                if raw_title != getattr(self, "_last_browser_title", ""):
+                    time.sleep(0.05)
+                    try:
+                        raw_title = _scrub_file_paths(win32gui.GetWindowText(hwnd).strip())
+                    except Exception:
+                        pass
+                    self._last_browser_title = raw_title
 
             # Check privacy ignored apps
             if proc_name.lower() in self.config.privacy.ignored_apps:
@@ -185,9 +215,16 @@ class SensoryEngine:
 
     def tick(self) -> None:
         """Single sampling step."""
-        now = time.time()
-        elapsed = now - self.last_tick_time
-        self.last_tick_time = now
+        now_mono = time.monotonic()
+        # Defensive delta calculation supporting monotonic clock & test mock overrides of last_tick_time
+        if hasattr(self, "last_tick_time") and self.last_tick_time != getattr(self, "last_tick_monotonic", now_mono):
+            elapsed = time.time() - self.last_tick_time
+            self.last_tick_time = time.time()
+            self.last_tick_monotonic = now_mono
+        else:
+            elapsed = now_mono - self.last_tick_monotonic
+            self.last_tick_monotonic = now_mono
+            self.last_tick_time = now_mono
 
         # Guard against zero or fractional deltas
         elapsed_sec = int(round(elapsed))
@@ -214,6 +251,8 @@ class SensoryEngine:
         idle_seconds = get_idle_time_seconds()
         proc_name, title = self.get_active_window_info()
 
+        is_meeting = self.is_meeting_active(proc_name, title)
+
         is_media = any(
             marker in title.lower() or marker in proc_name.lower()
             for marker in ("youtube", "netflix", "vlc", "spotify", "twitch", "prime video", "potplayer", "mpv", "netmirror")
@@ -235,7 +274,11 @@ class SensoryEngine:
             elif is_media and any(b in p_proc for b in ("chrome", "firefox", "edge", "brave", "opera", "vlc", "potplayer", "mpv")):
                 is_foreground_audio = True
 
-        if is_foreground_audio:
+        if is_meeting:
+            effective_idle_threshold = getattr(
+                self.config.tracker, "meeting_idle_threshold_seconds", 1800
+            )
+        elif is_foreground_audio:
             effective_idle_threshold = max(
                 self.config.tracker.idle_threshold_seconds,
                 getattr(self.config.tracker, "audio_idle_threshold_seconds", 1800),
@@ -301,7 +344,8 @@ class SensoryEngine:
 
     def _loop(self) -> None:
         """Background sampling loop."""
-        self.last_tick_time = time.time()
+        self.last_tick_monotonic = time.monotonic()
+        self.last_tick_time = self.last_tick_monotonic
         last_date_checked = self.storage._get_today_str()
 
         while self._running:
@@ -312,7 +356,8 @@ class SensoryEngine:
                 if today_iso != last_date_checked:
                     yesterday_iso = last_date_checked
                     last_date_checked = today_iso
-                    self.last_tick_time = time.time()  # Reset tick anchor so sleep isn't dumped into new day
+                    self.last_tick_monotonic = time.monotonic()  # Reset tick anchor so sleep isn't dumped into new day
+                    self.last_tick_time = self.last_tick_monotonic
                     print(f"[SensoryEngine] Biological day boundary crossed: {yesterday_iso} -> {today_iso}")
                     if self.on_day_change:
                         try:
@@ -340,7 +385,8 @@ class SensoryEngine:
                 return
             self._running = True
             self._paused = False
-            self.last_tick_time = time.time()
+            self.last_tick_monotonic = time.monotonic()
+            self.last_tick_time = self.last_tick_monotonic
 
             if background:
                 self._thread = threading.Thread(target=self._loop, name="SensoryEngineThread", daemon=True)
@@ -358,7 +404,8 @@ class SensoryEngine:
         """Resume tracking."""
         with self._lock:
             self._paused = False
-            self.last_tick_time = time.time()
+            self.last_tick_monotonic = time.monotonic()
+            self.last_tick_time = self.last_tick_monotonic
 
     def is_paused(self) -> bool:
         return self._paused

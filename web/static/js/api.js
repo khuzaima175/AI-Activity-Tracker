@@ -12,8 +12,9 @@ const API_BASE = '';
  * Local Transport Implementation.
  */
 class LocalTransport {
-  async fetchStatus() {
-    const res = await fetch(`${API_BASE}/api/v1/status`);
+  async fetchStatus(dateStr = 'today') {
+    const param = dateStr && dateStr !== 'today' ? `?date=${encodeURIComponent(dateStr)}` : '';
+    const res = await fetch(`${API_BASE}/api/v1/status${param}`);
     if (!res.ok) throw new Error(`Status fetch failed: ${res.status}`);
     return await res.json();
   }
@@ -142,7 +143,7 @@ class CloudTransport {
 // Active transport instance
 const activeTransport = TRANSPORT_MODE === 'local' ? new LocalTransport() : new CloudTransport();
 
-export const fetchStatus = () => activeTransport.fetchStatus();
+export const fetchStatus = (d = 'today') => activeTransport.fetchStatus(d);
 export const fetchAvailableDates = () => activeTransport.fetchAvailableDates();
 export const fetchTimeline = (d) => activeTransport.fetchTimeline(d);
 export const fetchAuditReport = (d) => activeTransport.fetchAuditReport(d);

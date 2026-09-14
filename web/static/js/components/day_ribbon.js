@@ -66,7 +66,10 @@ export function initDayRibbon(containerEl) {
     let segmentsHtml = '';
     flatItems.forEach((item, idx) => {
       const startSec = parseTimeToBioSec(item.start);
-      const endSec = parseTimeToBioSec(item.end);
+      let endSec = parseTimeToBioSec(item.end);
+      if (endSec < startSec) {
+        endSec += 86400;
+      }
       const rawDuration = Math.max(endSec - startSec, 15);
 
       const leftPct = ((startSec - bioStartSec) / bioTotalSec) * 100;

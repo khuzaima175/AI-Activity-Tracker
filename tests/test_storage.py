@@ -207,6 +207,29 @@ class TestActivityStorage(unittest.TestCase):
         self.assertEqual(blocks[0]["title"], "System Sleep / Offline Gap")
         self.assertEqual(blocks[1]["process"], "Code.exe")
 
+    def test_get_data_for_date(self):
+        # 1. 'today' returns active data
+        today_data = self.storage.get_data_for_date("today")
+        self.assertEqual(today_data["date"], self.storage._get_today_str())
+
+        # 2. explicit today string returns active data
+        today_str = self.storage._get_today_str()
+        self.assertEqual(self.storage.get_data_for_date(today_str)["date"], today_str)
+
+        # 3. non-existent historical date returns None
+        self.assertIsNone(self.storage.get_data_for_date("2025-01-01"))
+
+        # 4. existing historical date in archive
+        import json
+        archive_path = self.storage.archive_folder / "activity_2026-08-15.json"
+        archive_payload = {"date": "2026-08-15", "total_tracked_seconds": 1200}
+        with open(archive_path, "w", encoding="utf-8") as f:
+            json.dump(archive_payload, f)
+
+        hist_data = self.storage.get_data_for_date("2026-08-15")
+        self.assertIsNotNone(hist_data)
+        self.assertEqual(hist_data["total_tracked_seconds"], 1200)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,47 @@
 
 ## 🛠️ Detailed Changelog & Bug Fix History
 
+### [2026-09-14] — Comprehensive System Hardening, DST Immunity & Meeting Detection
+
+#### 1. DST & Clock Jump Immunity (Monotonic & UTC Timing)
+- **Problem**: Daylight Saving Time shifts and NTP clock corrections caused `gap_seconds` to calculate as negative or phantom 1-hour sleep gaps, breaking the 04:00 AM biological day anchor.
+- **How It Was Fixed**:
+  - Replaced `time.time()` with `time.monotonic()` in [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py) for strict delta tick measurement.
+  - Migrated all storage gap calculations in [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py) to use UTC-aware `datetime.now(timezone.utc)`. Clamped negative deltas to 0.
+- **Files Modified**: [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py).
+
+#### 2. Silent Screen-Share & Meeting Recognition
+- **Problem**: Users in 2-hour Zoom/Teams meetings with muted mics/speakers were flagged as AFK after 3 minutes because `GetLastInputInfo` detected zero mouse/keyboard input and `pycaw` heard no audio.
+- **How It Was Fixed**:
+  - Added `meeting_idle_threshold_seconds = 1800`, `meeting_processes`, and `meeting_keywords` to [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py) and [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json).
+  - Implemented `is_meeting_active()` in [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py). If a meeting app is in the foreground, the idle threshold automatically relaxes to 1800s (30m), completely eliminating false AFK drops during silent presentations.
+- **Files Modified**: [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py), [config.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/config.json), [tests/test_sensory.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_sensory.py).
+
+#### 3. 04:00 AM Rollover Race Condition Fix
+- **Problem**: If the daemon was running during the 04:00 AM biological cutoff, the day-change callback occasionally triggered after the storage engine had already flushed and reset `current_data` to today's blank schema, resulting in auditing an empty day.
+- **How It Was Fixed**:
+  - In [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), `on_day_change()` now verifies if `current_data` has already rolled over. If it has, it safely retrieves the concluded day's payload from `storage.get_data_for_date(yesterday_str)` before passing it to the Gemini auditor.
+- **Files Modified**: [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), [tests/test_storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_storage.py).
+
+#### 4. Web Dashboard Memory Leaks & Historical State
+- **Problem**: Leaving the web dashboard open for long periods caused memory leaks due to un-memoized re-renders on every 1s SSE tick. Additionally, selecting a historical date in the UI left the top-level KPI cards frozen on "today's" live numbers.
+- **How It Was Fixed**:
+  - Upgraded `GET /api/v1/status` to accept a `?date=YYYY-MM-DD` query parameter in [web/routers/status.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/routers/status.py) and [web/services/timeline_service.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/services/timeline_service.py).
+  - Implemented strict memoization hashing in `web/static/js/components/nav_bar.js` to bypass DOM wipes if state hasn't changed.
+  - Updated `web/static/js/app.js` SSE listener to ignore live ticks if `selectedDate !== 'today'`.
+  - Added full support for `activeAppFilter` in `web/static/js/state.js` and `web/static/js/components/timeline_stream.js` with observer cleanup.
+  - Fixed 03:55-04:05 AM negative span rendering in `web/static/js/components/day_ribbon.js`.
+  - Synchronized static labels in `web/static/js/components/settings_viewer.js`.
+- **Files Modified**: [web/routers/status.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/routers/status.py), [web/services/timeline_service.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/services/timeline_service.py), [web/static/js/api.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/api.js), [web/static/js/app.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/app.js), [web/static/js/state.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/state.js), [web/static/js/components/nav_bar.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/nav_bar.js), [web/static/js/components/timeline_stream.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/timeline_stream.js), [web/static/js/components/day_ribbon.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/day_ribbon.js), [web/static/js/components/settings_viewer.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/settings_viewer.js), [tests/test_web_api.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_web_api.py).
+
+#### 5. Browser Title Ghosting & Launcher Hardening
+- **Problem**: Rapid Alt-Tabbing occasionally caught Chrome's window handle before the tab title updated, logging the previous tab's title. Launchers failed if Python 3.10-3.14 (non-3.13) was installed.
+- **How It Was Fixed**:
+  - Added a 50ms settle-time debounce check for browser processes in [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py).
+  - Expanded [launch_tracker.vbs](file:///g:/Important%20Projects/AI%20activity%20Tracker/launch_tracker.vbs) to scan `%LOCALAPPDATA%\Programs\Python` for Python310 through Python314.
+  - Hardened [stop_tracker.bat](file:///g:/Important%20Projects/AI%20activity%20Tracker/stop_tracker.bat) with PowerShell `Win32_Process` CommandLine filtering to ensure only daemon processes are stopped.
+- **Files Modified**: [core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py), [launch_tracker.vbs](file:///g:/Important%20Projects/AI%20activity%20Tracker/launch_tracker.vbs), [stop_tracker.bat](file:///g:/Important%20Projects/AI%20activity%20Tracker/stop_tracker.bat).
+
 ### [2026-09-13] — Critical Reliability Fixes & Handover System
 
 #### 1. Fixed Midnight Rollover Deadlock (Activity Dropping)
@@ -237,6 +278,9 @@
 | **Web Dashboard (FastAPI)** | ✅ **Working** | Real-time executive dashboard at `http://127.0.0.1:8420` with zero build steps/node_modules. |
 | **Multi-Client SSE Hub** | ✅ **Working** | Thread-safe `SSEBroadcastHub` pushes 5s ticks from Win32 thread to all tabs simultaneously. |
 | **Distilled Cloud Sync** | ✅ **Working** | Quota-protected Supabase sync for distilled macro-sessions only (0 raw ticks synced). |
+| **Meeting & Screen-Share Immunity** | ✅ **Working** | Relaxes idle limit to 30m during Zoom/Teams/Meet/Huddle calls; scopes Slack to confirmed Huddles. |
+| **DST & Clock Jump Immunity** | ✅ **Working** | Monotonic tick deltas + UTC storage gap math neutralize clock skew, fall-back, and spring-forward. |
+| **Historical Status API & Sync** | ✅ **Working** | `GET /api/v1/status?date=YYYY-MM-DD` syncs KPI cards, categories, and top apps for archived days. |
 | **Attention Fragmentation Index** | ✅ **Working** | Measures switches/10m; classifies Vibe Coding Flow vs Context-Thrashing in CLI & LLM prompt. |
 | **Custom Title Aliasing** | ✅ **Working** | Substrings replaced with custom alias (`"Doing Something Strange"`) before DB & Gemini. |
 | **Ignored Titles / Sites** | ✅ **Working** | Substrings in `ignored_titles` drop sampling ticks immediately (0s recorded, 0 sent). |
@@ -244,7 +288,7 @@
 | **Path & Username Scrubber** | ✅ **Working** | `_scrub_file_paths()` strips OS username, drive letters, and full file paths before storage and Gemini prompt. |
 | **Biological Day (04:00 AM)**| ✅ **Working** | Anchors daily tracking at 04:00 AM cutoff hour; late night coding sessions preserved in cohesive daily files. |
 | **Full Day Terminal Stream** | ✅ **Working** | Fixed `[-25:]` truncation in `--status`; renders complete 24h timeline partitioned by session phases. |
-| **Automated Test Suite** | ✅ **100% PASS** | **61/61 tests passing in ~0.40s** (`python -m unittest discover -s tests -p "test_*.py"`). |
+| **Automated Test Suite** | ✅ **100% PASS** | **66/66 tests passing in ~0.60s** (`python -m unittest discover -s tests -p "test_*.py"`). |
 | **Win32 Sensory Engine** | ✅ **Working** | Low-overhead 5s polling via `GetForegroundWindow` and `GetLastInputInfo`. |
 | **CoreAudio Playback Detection** | ✅ **Working** | Thread-safe CoreAudio state check via `pycaw`; relaxes idle limit to 30m during foreground playback. |
 | **Smart Media Awareness** | ✅ **Working** | 20m idle relaxation for YouTube, Netflix, VLC, Spotify when active. |

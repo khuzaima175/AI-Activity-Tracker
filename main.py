@@ -547,8 +547,8 @@ def main():
 
             def on_day_change(yesterday_str: str):
                 try:
-                    prev_data = storage.get_current_data()
-                    if prev_data.get("total_tracked_seconds", 0) >= 30:
+                    prev_data = storage.get_data_for_date(yesterday_str) or storage.get_yesterday_data() or storage.get_current_data()
+                    if prev_data and prev_data.get("total_tracked_seconds", 0) >= 30:
                         res = auditor.audit_day_data(prev_data)
                         dispatcher.dispatch(res)
                 except Exception as err:
@@ -645,8 +645,8 @@ def main():
     def on_day_change(yesterday_str: str):
         print(f"[Day Boundary] Triggering audit for {yesterday_str}...")
         try:
-            prev_data = storage.get_current_data()
-            if prev_data.get("total_tracked_seconds", 0) < 30:
+            prev_data = storage.get_data_for_date(yesterday_str) or storage.get_yesterday_data() or storage.get_current_data()
+            if not prev_data or prev_data.get("total_tracked_seconds", 0) < 30:
                 print(f"[Day Boundary] Less than 30s of activity recorded for {yesterday_str}. Skipping audit.")
                 return
             result = auditor.audit_day_data(prev_data)

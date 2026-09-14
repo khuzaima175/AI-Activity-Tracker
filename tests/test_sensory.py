@@ -143,6 +143,59 @@ class TestSensoryEngine(unittest.TestCase):
         self.assertIn("is_playing", result_holder)
         self.assertIsInstance(result_holder["is_playing"], bool)
 
+    def test_meeting_detection_by_process_and_keyword(self):
+        config = load_config()
+        storage = ActivityStorage(config.storage)
+        engine = SensoryEngine(config, storage)
+
+        self.assertTrue(engine.is_meeting_active("zoom.exe", "Weekly Sync"))
+        self.assertTrue(engine.is_meeting_active("teams.exe", "General Channel"))
+        self.assertTrue(engine.is_meeting_active("chrome.exe", "Google Meet: Sprint Retro"))
+        self.assertTrue(engine.is_meeting_active("chrome.exe", "Team Huddle"))
+        self.assertFalse(engine.is_meeting_active("notepad.exe", "Meeting Notes.txt"))
+        self.assertFalse(engine.is_meeting_active("code.exe", "main.py"))
+
+    def test_silent_meeting_relaxes_idle_threshold(self):
+        """User muted in Zoom meeting with 10 minutes (600s) of zero input remains active."""
+        config = load_config()
+        config.tracker.idle_threshold_seconds = 180
+        config.tracker.meeting_idle_threshold_seconds = 1800
+
+        storage = ActivityStorage(config.storage)
+        engine = SensoryEngine(config, storage)
+
+        with patch("core.sensory_engine.get_idle_time_seconds", return_value=600.0), \
+             patch("core.sensory_engine.check_active_audio_playback", return_value=(False, None)), \
+             patch.object(engine, "get_active_window_info", return_value=("zoom.exe", "Company All-Hands")), \
+             patch.object(storage, "record_activity") as mock_record:
+
+            engine.last_tick_time = 1000.0
+            with patch("time.time", return_value=1005.0):
+                engine.tick()
+
+            mock_record.assert_called_once()
+            args, kwargs = mock_record.call_args
+            self.assertEqual(args[0], "zoom.exe")
+            self.assertFalse(kwargs.get("is_afk", False))
+
+    def test_slack_chat_vs_huddle_meeting_detection(self):
+        """Slack chat does not trigger meeting relaxation; Slack Huddle does."""
+        config = load_config()
+        storage = ActivityStorage(config.storage)
+        engine = SensoryEngine(config, storage)
+
+        # General channel chat: should NOT qualify as meeting
+        self.assertFalse(engine.is_meeting_active("slack.exe", "#general - Acme Corp"))
+        self.assertFalse(engine.is_meeting_active("slack.exe", "Direct Message: Alice"))
+
+        # Active Huddle: SHOULD qualify as meeting
+        self.assertTrue(engine.is_meeting_active("slack.exe", "Huddle - #engineering"))
+        self.assertTrue(engine.is_meeting_active("slack.exe", "Slack | Huddle with Bob"))
+
+        # Google Meet in browser requires meet domain or 'google meet'
+        self.assertTrue(engine.is_meeting_active("chrome.exe", "meet.google.com/abc-defg-hij"))
+        self.assertFalse(engine.is_meeting_active("chrome.exe", "Meeting Notes - Google Docs"))
+
 
 if __name__ == "__main__":
     unittest.main()

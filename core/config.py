@@ -20,6 +20,27 @@ class TrackerConfig:
     idle_threshold_seconds: int = 180
     min_duration_seconds: int = 30
     audio_idle_threshold_seconds: int = 1800  # 30m when background audio is actively rendering
+    meeting_idle_threshold_seconds: int = 1800  # 30m for silent/screen-share meetings
+    meeting_processes: List[str] = field(
+        default_factory=lambda: [
+            "zoom.exe",
+            "teams.exe",
+            "ms-teams.exe",
+            "webexmta.exe",
+            "webex.exe",
+            "slack.exe",
+        ]
+    )
+    meeting_keywords: List[str] = field(
+        default_factory=lambda: [
+            "zoom meeting",
+            "google meet",
+            "microsoft teams",
+            "webex",
+            "huddle",
+            "meet.google.com",
+        ]
+    )
 
 
 @dataclass
@@ -189,11 +210,20 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
             print(f"[Warning] Failed to parse {config_path}: {e}. Using defaults.")
 
     tracker_raw = raw_data.get("tracker", {})
+    meeting_procs = tracker_raw.get("meeting_processes", [
+        "zoom.exe", "teams.exe", "ms-teams.exe", "webexmta.exe", "webex.exe", "slack.exe"
+    ])
+    meeting_kws = tracker_raw.get("meeting_keywords", [
+        "zoom meeting", "google meet", "microsoft teams", "webex", "huddle", "meet "
+    ])
     tracker = TrackerConfig(
         tick_interval_seconds=int(tracker_raw.get("tick_interval_seconds", 5)),
         idle_threshold_seconds=int(tracker_raw.get("idle_threshold_seconds", 180)),
         min_duration_seconds=int(tracker_raw.get("min_duration_seconds", 30)),
         audio_idle_threshold_seconds=int(tracker_raw.get("audio_idle_threshold_seconds", 1800)),
+        meeting_idle_threshold_seconds=int(tracker_raw.get("meeting_idle_threshold_seconds", 1800)),
+        meeting_processes=[str(p).lower() for p in meeting_procs],
+        meeting_keywords=[str(k).lower() for k in meeting_kws],
     )
 
     privacy_raw = raw_data.get("privacy", {})

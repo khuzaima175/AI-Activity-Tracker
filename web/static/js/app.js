@@ -90,9 +90,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     (payload) => {
       if (!payload) return;
 
+      const { selectedDate } = store.getState();
+
       if (payload.type === 'init' && payload.status) {
-        store.setState({ statusData: payload.status });
+        if (selectedDate === 'today') {
+          store.setState({ statusData: payload.status });
+        }
       } else if (payload.type === 'tick') {
+        if (selectedDate !== 'today') {
+          return;
+        }
+
         latestPayload = payload;
 
         if (payload.process) {

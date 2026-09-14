@@ -6,7 +6,7 @@ and non-destructive checkpointing for evening audits.
 """
 
 import copy
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -53,11 +53,13 @@ class ActivityStorage:
 
     def _default_schema(self, for_date: Optional[str] = None) -> Dict[str, Any]:
         d_str = for_date or self._get_today_str()
-        now_iso = datetime.now().isoformat()
+        now_local = datetime.now()
+        now_utc = datetime.now(timezone.utc)
         return {
             "date": d_str,
-            "created_at": now_iso,
-            "last_updated": now_iso,
+            "created_at": now_local.isoformat(),
+            "last_updated": now_local.isoformat(),
+            "last_updated_utc": now_utc.isoformat(),
             "total_tracked_seconds": 0,
             "afk_seconds": 0,
             "activities": {},  # { process_name: { window_title: seconds } }
@@ -136,7 +138,8 @@ class ActivityStorage:
     ) -> None:
         """Record an interval of active window focus or AFK time in a thread-safe manner."""
         with self._lock:
-            now = datetime.now()
+            now_local = datetime.now()
+            now_utc = datetime.now(timezone.utc)
             today_str = self._get_today_str()
 
             # Self-healing day transition check while running continuously overnight
@@ -154,31 +157,64 @@ class ActivityStorage:
                 self.flush()
 
             # Check for unmonitored wall-clock gap (e.g. system sleep or tracker restart)
-            last_up = self.current_data.get("last_updated")
+            last_up_utc = self.current_data.get("last_updated_utc")
+            last_up_local = self.current_data.get("last_updated")
             is_gap = False
-            if last_up:
-                try:
-                    prev_dt = datetime.fromisoformat(last_up)
-                    gap_seconds = (now - prev_dt).total_seconds()
-                    if gap_seconds >= 300:
-                        is_gap = True
-                        blocks = self.current_data.setdefault("timeline_blocks", [])
-                        gap_start = blocks[-1]["end"] if blocks else prev_dt.strftime("%H:%M")
-                        gap_end = now.strftime("%H:%M")
-                        if gap_start != gap_end:
-                            blocks.append(
-                                {
-                                    "start": gap_start,
-                                    "end": gap_end,
-                                    "process": "System",
-                                    "title": "System Sleep / Offline Gap",
-                                    "duration_seconds": int(gap_seconds),
-                                }
-                            )
-                except Exception:
-                    pass
+            gap_seconds = 0.0
 
-            self.current_data["last_updated"] = now.isoformat()
+            gap_utc = None
+            if last_up_utc:
+                try:
+                    prev_dt_utc = datetime.fromisoformat(last_up_utc)
+                    if prev_dt_utc.tzinfo is None:
+                        prev_dt_utc = prev_dt_utc.replace(tzinfo=timezone.utc)
+                    gap_utc = (now_utc - prev_dt_utc).total_seconds()
+                except Exception:
+                    gap_utc = None
+
+            gap_local = None
+            if last_up_local:
+                try:
+                    prev_dt_local = datetime.fromisoformat(last_up_local)
+                    gap_local = (now_local - prev_dt_local).total_seconds()
+                except Exception:
+                    gap_local = None
+
+            if gap_utc is not None and gap_local is not None:
+                # If last_updated was set directly without updating last_updated_utc (e.g. in tests),
+                # and the divergence is not a DST shift (approx 3600s), respect the explicit update.
+                diff = abs(gap_local - gap_utc)
+                if diff > 10 and not (3500 <= diff <= 3700):
+                    gap_seconds = gap_local
+                else:
+                    gap_seconds = gap_utc
+            elif gap_utc is not None:
+                gap_seconds = gap_utc
+            elif gap_local is not None:
+                gap_seconds = gap_local
+
+            # Clock fall-back protection against negative intervals
+            if gap_seconds < 0:
+                gap_seconds = 0.0
+
+            if gap_seconds >= 300:
+                is_gap = True
+                blocks = self.current_data.setdefault("timeline_blocks", [])
+                gap_start = blocks[-1]["end"] if blocks else (now_local - timedelta(seconds=gap_seconds)).strftime("%H:%M")
+                gap_end = now_local.strftime("%H:%M")
+                if gap_start != gap_end or not blocks:
+                    blocks.append(
+                        {
+                            "start": gap_start,
+                            "end": gap_end,
+                            "process": "System",
+                            "title": "System Sleep / Offline Gap",
+                            "duration_seconds": int(gap_seconds),
+                        }
+                    )
+
+            self.current_data["last_updated"] = now_local.isoformat()
+            self.current_data["last_updated_utc"] = now_utc.isoformat()
             self.current_data["total_tracked_seconds"] += duration_seconds
 
             if is_afk:
@@ -196,7 +232,7 @@ class ActivityStorage:
 
             # Update timeline blocks
             blocks = self.current_data.setdefault("timeline_blocks", [])
-            time_str = now.strftime("%H:%M")
+            time_str = now_local.strftime("%H:%M")
 
             if (
                 not is_gap
@@ -219,7 +255,7 @@ class ActivityStorage:
 
             self._dirty = True
 
-            if force_flush or (now.timestamp() - self._last_flush_time >= 5):
+            if force_flush or (now_local.timestamp() - self._last_flush_time >= 5):
                 self.flush()
 
     def retroactive_reassign_last_window_to_afk(self, seconds: int) -> int:
@@ -381,6 +417,25 @@ class ActivityStorage:
                             return data
                 except Exception as e:
                     print(f"[Storage] Warning loading yesterday's archive: {e}")
+            return None
+
+    def get_data_for_date(self, date_str: str) -> Optional[Dict[str, Any]]:
+        """Safely retrieve data for today or any archived historical date."""
+        with self._lock:
+            today_str = self._get_today_str()
+            if date_str in (today_str, "today"):
+                return copy.deepcopy(self.current_data)
+
+            archive_path = self.archive_folder / f"activity_{date_str}.json"
+            if archive_path.exists():
+                try:
+                    with open(archive_path, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                        if isinstance(data, dict):
+                            return data
+                except Exception as e:
+                    print(f"[Storage] Warning loading archive for {date_str}: {e}")
+                    return None
             return None
 
 

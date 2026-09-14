@@ -24,6 +24,7 @@ export function initTimelineStream(containerEl) {
   let flattenedRows = [];
   let lastTimelineData = null;
   let lastActiveFilter = null;
+  let lastActiveAppFilter = null;
   let lastTimelineDensity = null;
   let lastSelectedDate = null;
   let isJumping = false;
@@ -40,12 +41,13 @@ export function initTimelineStream(containerEl) {
   });
 
   function render(state, force = false) {
-    const { timelineData, activeCategoryFilter, timelineDensity, selectedDate } = state;
+    const { timelineData, activeCategoryFilter, activeAppFilter, timelineDensity, selectedDate } = state;
 
     // Check if relevant timeline state actually changed (avoids 1s tick destruction)
     if (!force &&
         timelineData === lastTimelineData &&
         activeCategoryFilter === lastActiveFilter &&
+        activeAppFilter === lastActiveAppFilter &&
         timelineDensity === lastTimelineDensity &&
         selectedDate === lastSelectedDate) {
       return;
@@ -60,6 +62,7 @@ export function initTimelineStream(containerEl) {
 
     lastTimelineData = timelineData;
     lastActiveFilter = activeCategoryFilter;
+    lastActiveAppFilter = activeAppFilter;
     lastTimelineDensity = timelineDensity;
     lastSelectedDate = selectedDate;
 
@@ -94,10 +97,13 @@ export function initTimelineStream(containerEl) {
       }
     }
 
-    // Apply category filter if active
+    // Apply category and app filter if active
     let filteredItems = allItems;
     if (activeCategoryFilter) {
-      filteredItems = allItems.filter((i) => i.category === activeCategoryFilter);
+      filteredItems = filteredItems.filter((i) => i.category === activeCategoryFilter);
+    }
+    if (activeAppFilter) {
+      filteredItems = filteredItems.filter((i) => (i.process || '').toLowerCase() === activeAppFilter.toLowerCase());
     }
     flattenedRows = filteredItems;
 
@@ -172,21 +178,41 @@ export function initTimelineStream(containerEl) {
     const catMeta = activeCategoryFilter ? getCategoryMeta(activeCategoryFilter) : null;
     const catColor = catMeta ? catMeta.hex : 'var(--accent)';
 
-    // Dedicated Active Filter Bar (shown when a category is selected)
+    // Dedicated Active Filter Bar (shown when a category or app is selected)
     let filterBarHtml = '';
-    if (activeCategoryFilter) {
-      filterBarHtml = `
-        <div class="timeline-filter-bar">
+    const hasFilter = Boolean(activeCategoryFilter || activeAppFilter);
+    if (hasFilter) {
+      let chipsHtml = '';
+      if (activeCategoryFilter) {
+        chipsHtml += `
           <div class="timeline-filter-chip-active">
             <span class="filter-chip-dot" style="background-color: ${catColor};"></span>
             <span class="filter-chip-text">
-              Filtered by: <strong>${activeCategoryFilter}</strong>
+              Category: <strong>${activeCategoryFilter}</strong>
             </span>
-            <button id="clearFilterBtn" type="button" class="filter-chip-remove" title="Clear filter (${activeCategoryFilter})" aria-label="Clear filter">
+            <button id="clearCategoryFilterBtn" type="button" class="filter-chip-remove" title="Clear category filter" aria-label="Clear category filter">
               ${renderIcon('x')}
             </button>
           </div>
-          <button id="clearFilterLink" type="button" class="filter-reset-link" title="Show all categories">
+        `;
+      }
+      if (activeAppFilter) {
+        chipsHtml += `
+          <div class="timeline-filter-chip-active">
+            <span class="filter-chip-dot" style="background-color: var(--accent);"></span>
+            <span class="filter-chip-text">
+              App: <strong>${activeAppFilter}</strong>
+            </span>
+            <button id="clearAppFilterBtn" type="button" class="filter-chip-remove" title="Clear app filter" aria-label="Clear app filter">
+              ${renderIcon('x')}
+            </button>
+          </div>
+        `;
+      }
+      filterBarHtml = `
+        <div class="timeline-filter-bar">
+          ${chipsHtml}
+          <button id="clearFilterLink" type="button" class="filter-reset-link" title="Show all sessions">
             Show all (${allItems.length})
           </button>
         </div>
@@ -199,7 +225,7 @@ export function initTimelineStream(containerEl) {
 
     containerEl.innerHTML = `
       <div class="panel-card timeline-card-wrapper">
-        <div class="timeline-card-header ${activeCategoryFilter ? 'has-active-filter' : ''}">
+        <div class="timeline-card-header ${hasFilter ? 'has-active-filter' : ''}">
           <div class="timeline-header-main">
             <div class="panel-title-group">
               <span class="panel-title">Timeline</span>
@@ -266,19 +292,26 @@ export function initTimelineStream(containerEl) {
     // Event Handlers & Virtualization Sentinel
     // ------------------------------------------------------------------------
 
-    // Clear filter buttons (both chip X and reset link)
-    const clearBtn = containerEl.querySelector('#clearFilterBtn');
-    if (clearBtn) {
-      clearBtn.onclick = (e) => {
+    // Clear filter buttons
+    const clearCatBtn = containerEl.querySelector('#clearCategoryFilterBtn');
+    if (clearCatBtn) {
+      clearCatBtn.onclick = (e) => {
         e.stopPropagation();
         store.setState({ activeCategoryFilter: null });
+      };
+    }
+    const clearAppBtn = containerEl.querySelector('#clearAppFilterBtn');
+    if (clearAppBtn) {
+      clearAppBtn.onclick = (e) => {
+        e.stopPropagation();
+        store.setState({ activeAppFilter: null });
       };
     }
     const clearLink = containerEl.querySelector('#clearFilterLink');
     if (clearLink) {
       clearLink.onclick = (e) => {
         e.stopPropagation();
-        store.setState({ activeCategoryFilter: null });
+        store.setState({ activeCategoryFilter: null, activeAppFilter: null });
       };
     }
 
@@ -358,6 +391,7 @@ export function initTimelineStream(containerEl) {
         const filterAppBtn = popoverEl.querySelector('#filterByAppBtn');
         if (filterAppBtn) {
           filterAppBtn.onclick = () => {
+            store.setState({ activeAppFilter: proc });
             store.showToast(`Filtered to ${proc}`, 'ok');
             closePopover();
           };
@@ -366,9 +400,12 @@ export function initTimelineStream(containerEl) {
     }
 
     // IntersectionObserver Virtualization Sentinel
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
     const sentinel = containerEl.querySelector('#timelineSentinel');
     if (sentinel && filteredItems.length > visibleCount) {
-      if (observer) observer.disconnect();
       observer = new IntersectionObserver((entries) => {
         if (entries[0].isIntersecting) {
           visibleCount = Math.min(visibleCount + CHUNK_SIZE, filteredItems.length);

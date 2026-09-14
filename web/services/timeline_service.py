@@ -200,9 +200,27 @@ class TimelineService:
         self,
         active_window_info: Optional[Dict[str, Any]] = None,
         is_paused: bool = False,
+        target_date: Optional[str] = None,
     ) -> StatusResponseSchema:
-        """Construct the high-level StatusResponseSchema from current active data."""
-        data = self.read_temp_today_resilient()
+        """Construct the high-level StatusResponseSchema from current active data or historical archive."""
+        cutoff = getattr(self.config.schedule, "day_boundary_cutoff_hour", 4)
+        current_today = get_logical_date(cutoff_hour=cutoff)
+
+        if not target_date or target_date in (current_today, "today"):
+            data = self.read_temp_today_resilient()
+        else:
+            data = self.get_data_for_date(target_date)
+            active_window_info = None  # Historical days have no live active window
+
+        if not data:
+            data = {
+                "date": target_date or current_today,
+                "total_tracked_seconds": 0,
+                "afk_seconds": 0,
+                "activities": {},
+                "timeline_blocks": [],
+            }
+
         total_sec = data.get("total_tracked_seconds", 0)
         afk_sec = data.get("afk_seconds", 0)
         work_sec = max(0, total_sec - afk_sec)
