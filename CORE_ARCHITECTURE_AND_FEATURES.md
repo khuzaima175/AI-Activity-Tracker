@@ -7,7 +7,7 @@
 ## 📑 Table of Contents
 
 1. [Architectural Overview](#-architectural-overview)
-2. [Feature 1: Offline Gap Tracking & System Sleep Detection](#-feature-1-offline-gap-tracking--system-sleep-detection)
+2. [Feature 1: Offline Gap Tracking & System Sleep Detection (DST & Monotonic Immune)](#-feature-1-offline-gap-tracking--system-sleep-detection-dst--monotonic-immune)
 3. [Feature 2: Video Game Recognition & Dedicated Gaming Journal](#-feature-2-video-game-recognition--dedicated-gaming-journal)
 4. [Feature 3: 9-Section Structured Narrative & Granular Chronology](#-feature-3-9-section-structured-narrative--granular-chronology)
 5. [Feature 4: Email Client Compatibility & Bulletproof CSS Inlining](#-feature-4-email-client-compatibility--bulletproof-css-inlining)
@@ -17,7 +17,10 @@
 9. [Feature 8: Robust Single-Instance PID Locking & Fast Shutdown](#-feature-8-robust-single-instance-pid-locking--fast-shutdown)
 10. [Feature 9: "Context-Thrashing" & Attention Fragmentation Index](#-feature-9-context-thrashing--attention-fragmentation-index)
 11. [Feature 10: Reactive Local-First Web Platform, "Alive Layer" & Mobile UX](#-feature-10-reactive-local-first-web-platform-alive-layer--mobile-ux)
-12. [Debugging, Testing & Verification Playbook](#-debugging-testing--verification-playbook)
+12. [Feature 11: Silent Screen-Share & Video Conference Recognition (Meeting Immunity)](#-feature-11-silent-screen-share--video-conference-recognition-meeting-immunity)
+13. [Feature 12: Daylight Saving Time (DST) & Monotonic Time Math](#-feature-12-daylight-saving-time-dst--monotonic-time-math)
+14. [Feature 13: Historical Status Inspection & Biological Day Rollover Race Hardening](#-feature-13-historical-status-inspection--biological-day-rollover-race-hardening)
+15. [Debugging, Testing & Verification Playbook](#-debugging-testing--verification-playbook)
 
 ---
 
@@ -68,30 +71,37 @@ flowchart TD
 
 ---
 
-## 🔌 Feature 1: Offline Gap Tracking & System Sleep Detection
+## 🔌 Feature 1: Offline Gap Tracking & System Sleep Detection (DST & Monotonic Immune)
 
 ### Problem It Solves
-When a computer is powered off, put to sleep, or the tracker is restarted hours later, applications open before sleep (e.g. Chrome with Wikipedia or a media tab) retained their window handle. Previously, the engine merged activities with identical process and title across time jumps. This caused **hallucinated multi-hour browsing sessions** (e.g., falsely reporting that the user read Wikipedia for 80 continuous minutes across a 62-minute system shutdown).
+When a computer is powered off, put to sleep, or the tracker is restarted hours later, applications open before sleep (e.g. Chrome with Wikipedia or a media tab) retained their window handle. Previously, the engine merged activities with identical process and title across time jumps. This caused **hallucinated multi-hour browsing sessions** (e.g., falsely reporting that the user read Wikipedia for 80 continuous minutes across a 62-minute system shutdown). Furthermore, naive local timestamp subtractions during Daylight Saving Time (DST) shifts could produce phantom 1-hour gaps or negative jumps.
 
 ### Implementation in Core
 
 #### 1. In-Storage Gap Logging ([core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py))
-`ActivityStorage.record_activity` computes the wall-clock delta between the current timestamp and `self.current_data["last_updated"]`:
+`ActivityStorage.record_activity` computes the gap delta using UTC-anchored timestamps (`last_updated_utc`), falls back gracefully to legacy local `last_updated`, and clamps negative intervals to zero:
 
 ```python
 # core/storage.py
+now_utc = datetime.now(timezone.utc)
+now_local = datetime.now()
+
+last_up_utc = self.current_data.get("last_updated_utc")
 last_up = self.current_data.get("last_updated")
 is_gap = False
-if last_up:
+
+if last_up_utc:
     try:
-        prev_dt = datetime.fromisoformat(last_up)
-        gap_seconds = (now - prev_dt).total_seconds()
+        prev_dt = datetime.fromisoformat(last_up_utc)
+        gap_seconds = (now_utc - prev_dt).total_seconds()
+        if gap_seconds < 0:
+            gap_seconds = 0.0  # Clamp negative clock skews
         if gap_seconds >= 300:  # 5+ minute jump = machine was off or sleeping
             is_gap = True
             blocks = self.current_data.setdefault("timeline_blocks", [])
             if blocks:
                 gap_start = blocks[-1]["end"]
-                gap_end = now.strftime("%H:%M")
+                gap_end = now_local.strftime("%H:%M")
                 if gap_start != gap_end:
                     blocks.append({
                         "start": gap_start,
@@ -105,6 +115,7 @@ if last_up:
 ```
 - When `is_gap == True`, the engine **prohibits** merging with `blocks[-1]`, preventing contamination across power cuts.
 - Custom AFK labels (e.g., `"System Sleep / Hibernation"`) are preserved rather than overwritten with generic idle text.
+- `last_updated_utc` is recorded alongside `last_updated` on every flush for unambiguous cross-timezone durability.
 
 #### 2. Distillation Gap Insertion & AFK Decomposition ([core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py))
 In `distill_activity_data()`:
@@ -391,10 +402,129 @@ The local daemon exposes a high-performance, non-blocking ASGI web server at `ht
 
 ---
 
+## 🎥 Feature 11: Silent Screen-Share & Video Conference Recognition (Meeting Immunity)
+
+### Problem It Solves
+The "Spotify Trap" was successfully resolved using `pycaw` audio session inspection—relaxing idle thresholds to 30 minutes when headphones render sound. However, a major edge case remained: **silent or muted conference calls**.
+Consider an engineer attending a 90-minute architecture review in Zoom, Teams, Webex, Google Meet, or a Slack Huddle where they are muted, listening to intermittent remarks, or watching a colleague screen-share code. During silent pauses or when audio output drops, the standard 3-minute idle threshold would fire, wrongly logging the engineer as "Away from desk" (`AFK`).
+
+### Implementation in Core ([core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py) & [core/config.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/config.py))
+
+1. **Configurable Thresholds & Matching Targets**:
+   - `meeting_idle_threshold_seconds`: Defaults to `1800` (30 minutes).
+   - `meeting_processes`: `["zoom.exe", "teams.exe", "webex.exe", "slack.exe"]`.
+   - `meeting_keywords`: `["zoom meeting", "microsoft teams", "webex", "meet.google.com", "huddle"]`.
+
+2. **Multi-Modal Meeting Recognition Algorithm**:
+   ```python
+   # core/sensory_engine.py
+   TITLE_CONFIRMED_PROCESSES = {"slack.exe", "slack"}
+
+   def is_meeting_active(self, process_name: str, window_title: str) -> bool:
+       proc_lower = process_name.lower()
+       title_lower = window_title.lower()
+
+       # For multi-purpose messaging apps (Slack), process alone is insufficient;
+       # window title must confirm active call/huddle:
+       if proc_lower in TITLE_CONFIRMED_PROCESSES:
+           return any(kw in title_lower for kw in self.config.meeting_keywords)
+
+       # Dedicated meeting apps match by executable process name:
+       if any(m_proc in proc_lower for m_proc in self.config.meeting_processes):
+           return True
+
+       # Browser-based calls match by scoped domain or keyword:
+       return any(kw in title_lower for kw in self.config.meeting_keywords)
+   ```
+   - **Chat App False Positive Protection**: Slack is used for typing text chat all day. If `slack.exe` alone relaxed the threshold to 30m, an employee who walked away from Slack would never be marked AFK. By enforcing `TITLE_CONFIRMED_PROCESSES = {"slack.exe", "slack"}`, Slack *only* relaxes the threshold when the title confirms an active `"huddle"`.
+   - **Scoped Domain Matching**: Using `"meet.google.com"` rather than `"meet "` ensures general browsing (e.g., searching for "meetups" or "meet requirements") does not trigger meeting immunity.
+
+3. **Runtime Relaxation in `SensoryEngine.tick()`**:
+   ```python
+   # core/sensory_engine.py
+   is_meeting = self.is_meeting_active(process_name, window_title)
+   if is_meeting:
+       effective_idle_threshold = max(effective_idle_threshold, self.config.meeting_idle_threshold_seconds)
+   ```
+
+---
+
+## 🌐 Feature 12: Daylight Saving Time (DST) & Monotonic Time Math
+
+### Problem It Solves
+In systems relying purely on wall-clock local time (`datetime.now()`), Daylight Saving Time transitions (clocks jumping forward 1 hour in spring or backward 1 hour in autumn) cause catastrophic timeline math errors:
+- **Spring Forward (+1h jump at 02:00 $\to$ 03:00)**: Subtraction between ticks yields 3605 seconds instead of 5 seconds, falsely creating a 1-hour `[⏸️ System Sleep / Offline Gap]`.
+- **Fall Back (-1h jump at 02:00 $\to$ 01:00)**: Subtraction yields negative values ($-3595\text{s}$), causing negative session durations or timeline order inversions.
+
+### Implementation in Core ([core/sensory_engine.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/sensory_engine.py) & [core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py))
+
+1. **Monotonic Tick Intervals**:
+   `SensoryEngine.tick()` calculates interval duration using `time.monotonic()` instead of wall-clock time:
+   ```python
+   now_mono = time.monotonic()
+   delta_seconds = now_mono - self._last_tick_monotonic
+   self._last_tick_monotonic = now_mono
+   ```
+   Monotonic clocks are guaranteed to never jump forward or backward, regardless of NTP adjustments or DST transitions.
+
+2. **UTC Timestamp Persistence & Negative Clamping**:
+   - `last_updated_utc` is stored as an ISO 8601 UTC string (`datetime.now(timezone.utc).isoformat()`).
+   - Gap detection calculates difference between UTC timestamps, which continuously advance without seasonal discontinuity.
+   - Any residual negative clock skews are defensively clamped:
+     ```python
+     if gap_seconds < 0:
+         gap_seconds = 0.0
+     ```
+
+---
+
+## 📅 Feature 13: Historical Status Inspection & Biological Day Rollover Race Hardening
+
+### Problem It Solves
+1. **04:00 AM Biological Day Rollover Race Condition**:
+   At 04:00 AM local time, when the biological day transitions, `record_activity` detects that the active date has changed. If the background daemon or audit callback called `storage.get_data()`, it risked reading the freshly initialized empty schema for the new day rather than the completed data of the day just concluded.
+2. **Historical Status Navigation**:
+   The web dashboard and CLI previously lacked an unambiguous endpoint to query status metrics for past days stored in `data/archive/activity_YYYY-MM-DD.json`.
+
+### Implementation in Core ([core/storage.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/storage.py), [web/server.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/server.py) & [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py))
+
+1. **Explicit Historical Day Query (`storage.get_data_for_date`)**:
+   ```python
+   # core/storage.py
+   def get_data_for_date(self, target_date: str) -> Optional[Dict[str, Any]]:
+       """Thread-safe retrieval of data for an explicit date.
+       Returns live in-memory data if target_date matches current_data,
+       otherwise attempts to load from data/archive/activity_{target_date}.json.
+       """
+       with self._lock:
+           if self.current_data and self.current_data.get("date") == target_date:
+               return copy.deepcopy(self.current_data)
+           archive_file = self.archive_dir / f"activity_{target_date}.json"
+           if archive_file.exists():
+               try:
+                   with open(archive_file, "r", encoding="utf-8") as f:
+                       return json.load(f)
+               except Exception:
+                   return None
+           return None
+   ```
+2. **Race-Free Rollover Callback in `main.py`**:
+   ```python
+   # main.py
+   def on_day_change(yesterday_str: str) -> None:
+       yesterday_data = storage.get_data_for_date(yesterday_str) or storage.get_yesterday_data()
+       if yesterday_data:
+           run_daily_audit(yesterday_data, date_str=yesterday_str)
+   ```
+3. **Web API Endpoint `GET /api/v1/status?date=YYYY-MM-DD`**:
+   `web/server.py` and `TimelineService.get_status_summary()` accept an optional `date` query parameter. If provided, the endpoint extracts metrics for that historical date from `storage.get_data_for_date(date)` with full category breakdowns, top apps, and focus scores.
+
+---
+
 ## 🧪 Debugging, Testing & Verification Playbook
 
 ### 1. Running the Automated Test Suite
-The repository includes **61 isolated offline unit & static contract tests** covering the sensory engine, storage, distillation, gaming detection, guardian, web server, design tokens, and accessibility contracts:
+The repository includes **66 isolated offline unit & static contract tests** covering the sensory engine, storage, distillation, gaming detection, guardian, web server, design tokens, meeting immunity, and accessibility contracts:
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py"
@@ -402,7 +532,7 @@ python -m unittest discover -s tests -p "test_*.py"
 
 Expected output:
 ```text
-Ran 61 tests in ~0.40s
+Ran 66 tests in ~0.50s
 OK
 ```
 

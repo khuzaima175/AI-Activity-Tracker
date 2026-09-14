@@ -27,7 +27,10 @@
 14. [📐 Zero-Library Visualization Math (Day Ribbon, Radial Gauge, Sparklines)](#14-📐-zero-library-visualization-math-day-ribbon-radial-gauge-sparklines)
 15. [🛠️ The Developer Playbook: How to Add Any New Feature (Step-by-Step)](#15-🛠️-the-developer-playbook-how-to-add-any-new-feature-step-by-step)
 16. [🎤 The Interview & Portfolio Talking Points ("If Someone Asks How You Built This")](#16-🎤-the-interview--portfolio-talking-points-if-someone-asks-how-you-built-this)
-17. [🧠 The Bug Clue & Memory Bank (Clues 1 to 13)](#17-🧠-the-bug-clue--memory-bank-keep-this-for-future-projects)
+17. [🎥 Silent Screen-Share & Video Conference Meeting Immunity](#17-🎥-silent-screen-share--video-conference-meeting-immunity)
+18. [🌐 Daylight Saving Time (DST) & Monotonic Time Math](#18-🌐-daylight-saving-time-dst--monotonic-time-math)
+19. [📅 04:00 AM Biological Day Rollover & Historical State Synchronization](#19-📅-0400-am-biological-day-rollover--historical-state-synchronization)
+20. [🧠 The Bug Clue & Memory Bank (Clues 1 to 17)](#20-🧠-the-bug-clue--memory-bank-keep-this-for-future-projects)
 
 ---
 
@@ -690,11 +693,80 @@ When presenting this project to hiring managers, staff engineers, or on GitHub, 
 > *"Activity tracking is filled with subtle temporal edge cases:*
 > *1. **Retroactive AFK Attribution**: When a user leaves their desk, the system can't declare them AFK until the 3-minute idle threshold passes. Rather than falsely crediting those 3 minutes to the last open app ('ghost work'), my engine reaches backward in the timeline, deducts 180 seconds from the app, and reallocates it to AFK.*
 > *2. **System Sleep / Offline Gaps**: If the laptop lid closes for 3 hours, a naive tracker would merge the app before sleep with the app after sleep, logging 3 fake hours. My storage engine checks tick deltas; any delta $\ge 300\text{s}$ generates an explicit `[⏸️ System Sleep]` block.*
-> *3. **Biological Day (04:00 AM Rollover)**: Splitting sessions at midnight penalizes late-night developers. The entire timeline calculates coordinates relative to 04:00 AM, preserving session continuity across midnight."*
+> *3. **Biological Day (04:00 AM Rollover)**: Splitting sessions at midnight penalizes late-night developers. The entire timeline calculates coordinates relative to 04:00 AM, preserving session continuity across midnight.*
+> *4. **Silent Meeting Immunity**: Muted conference calls (Zoom, Teams, Webex, Google Meet, Slack Huddles) relax idle thresholds to 30 minutes without requiring audio playback, while protecting chat hubs with title confirmation.*
+> *5. **Monotonic Clocks & UTC Storage**: Subtraction between sampling ticks uses `time.monotonic()`, preventing phantom sleep gaps or negative spikes across Daylight Saving Time boundaries."*
 
 ---
 
-## 17. 🧠 The Bug Clue & Memory Bank (Keep This for Future Projects!)
+## 17. 🎥 Silent Screen-Share & Video Conference Meeting Immunity
+
+### The Real Problem (Why Did We Build This?)
+You are on a 90-minute design review or company all-hands meeting in Zoom, Microsoft Teams, Webex, Google Meet, or a Slack Huddle. 
+- You are muted so your mic doesn't pick up background noise.
+- The presenter is screen-sharing slides or an architectural diagram.
+- You are sitting quietly, watching and thinking, without moving your mouse or typing for 4 minutes.
+
+In our earlier system, **audio playback detection (`pycaw`)** prevented false AFK when music or loud videos were playing. But what if the meeting is mostly silent or you are wearing a headset that reports zero active render channels?
+The old engine saw: *No mouse movement for 3 minutes + no loud sound rendering = USER IS AFK!* 
+You would attend an important 90-minute engineering meeting and get penalized with 90 minutes of "Away from desk" break time!
+
+### The Simple Logic (How We Implemented It)
+Instead of relying solely on audio sessions, we introduced **Multi-Modal Meeting Recognition**:
+1. **Dedicated Conferencing Executables**:
+   If the foreground application is a known conference app (`zoom.exe`, `teams.exe`, `webex.exe`), the user is clearly in a meeting space.
+2. **Title-Confirmed Chat Apps (`TITLE_CONFIRMED_PROCESSES`)**:
+   Apps like Slack are open all day for typing text messages. If we treated `slack.exe` as an automatic meeting, an employee who walked away from their desk with Slack open would never be marked AFK!
+   So for `slack.exe`, we enforce **title confirmation**: the window title must contain `"huddle"` before meeting immunity activates.
+3. **Scoped Web Meetings**:
+   For browser-based calls, we match specific domain patterns like `"meet.google.com"` rather than generic words like `"meet "`, ensuring regular Google searches don't trigger meeting immunity.
+4. **Threshold Relaxation**:
+   When a meeting is active, `effective_idle_threshold` automatically relaxes from 3 minutes (180s) to **30 minutes (1800s)**. You can watch a presentation or take physical notes with zero mouse movement, and your time is 100% credited to your work.
+
+---
+
+## 18. 🌐 Daylight Saving Time (DST) & Monotonic Time Math
+
+### The Real Problem (Why Did We Build This?)
+Twice a year in many parts of the world, clocks change for Daylight Saving Time:
+- **Spring Forward**: Clocks jump from 02:00 to 03:00 (+1 hour).
+- **Fall Back**: Clocks jump from 02:00 back to 01:00 (-1 hour).
+
+If your software calculates time differences using local wall-clock time (`datetime.now() - prev_dt`):
+- During Spring Forward: A simple 5-second tick looks like it took **3,605 seconds**! The tracker panics and creates a fake 1-hour `[⏸️ System Sleep / Offline Gap]` right in the middle of a late-night session!
+- During Fall Back: The subtraction yields a **negative interval** ($-3,595\text{s}$), causing timeline blocks to invert or crash downstream duration formatters!
+
+### The Simple Logic (How We Implemented It)
+We split time into two distinct concepts: **Duration Measurement** and **Timestamp Storage**:
+1. **Monotonic Clocks for Durations (`time.monotonic()`)**:
+   When measuring how many seconds passed between sampling ticks, we use Python's `time.monotonic()`. A monotonic clock is a CPU-anchored counter that *strictly increases*. It can never jump backward, skip forward, or be fooled by NTP syncs or DST shifts.
+2. **UTC-Anchored Storage (`last_updated_utc`)**:
+   In `data/temp_today.json`, we record `last_updated_utc = datetime.now(timezone.utc).isoformat()`. UTC does not observe Daylight Saving Time. When computing gaps between system restarts, subtracting UTC timestamps gives the true physical duration.
+3. **Defensive Non-Negative Clamping**:
+   We added a strict floor: `if gap_seconds < 0: gap_seconds = 0.0`. Even if a user manually adjusts their system clock backward by several hours, the database cannot be corrupted with negative durations.
+
+---
+
+## 19. 📅 04:00 AM Biological Day Rollover & Historical State Synchronization
+
+### The Real Problem (Why Did We Build This?)
+The tracker operates on a **Biological Day** anchored at 04:00 AM (so your late-night work up to 3:59 AM belongs to "yesterday").
+At 04:00 AM, the active date rolls over. In the previous code, when the rollover hook `on_day_change(yesterday_str)` ran in a background thread, calling `storage.get_data()` created a **race condition**:
+- `storage.py` had already wiped `self.current_data` to start the new blank day at 04:00 AM.
+- The audit worker read `storage.get_data()` and received the *new, empty day* with 0 minutes tracked!
+- The daily Gemini audit generated a report saying: *"You tracked 0 minutes today"*, completely losing yesterday's completed day!
+
+### The Simple Logic (How We Implemented It)
+1. **Explicit Historical Getter (`storage.get_data_for_date(target_date)`)**:
+   Instead of asking for "current data", the rollover callback calls `storage.get_data_for_date(yesterday_str)`.
+   - If `yesterday_str` matches `self.current_data["date"]` (still in memory before wipe), it returns a deep copy of it.
+   - Otherwise, it loads `data/archive/activity_{yesterday_str}.json` directly from disk.
+2. **Historical Web API Integration**:
+   The web endpoint `GET /api/v1/status?date=YYYY-MM-DD` now leverages `storage.get_data_for_date(date)` so the web dashboard can inspect any past date's full status summary, category allocations, and focus scores without interfering with the live tracker.
+
+---
+
+## 20. 🧠 The Bug Clue & Memory Bank (Keep This for Future Projects!)
 
 Here are real bugs, why they happen, and the exact clues to remember them when working on **any** software project:
 
@@ -871,4 +943,40 @@ Here are real bugs, why they happen, and the exact clues to remember them when w
      ```
   2. **Defensive Error Boundaries in CLI Loops**: Never clear the screen in an infinite loop without wrapping the tick body in a `try / except Exception as e:` block with `traceback.print_exc()`. If an exception occurs, print the traceback loudly and pause *without* calling `cls`, so you or your user never face an empty black terminal screen.
   3. **Dual-Date Fallback for Cutoff Hours (`get_yesterday_data`)**: When accessing previous days around boundary hours (e.g. 04:00 AM biological cutoff), always check both the logical yesterday date and the calendar yesterday date (`date.today() - timedelta(days=1)`) so unit tests and midnight queries never return `None`.
+
+---
+
+### 🧩 Bug Clue 14: The "Daylight Saving Time (DST) Gap / Split Bug" (Local `datetime.now()` vs Monotonic Clocks & UTC Storage)
+* **What Happened**: During Daylight Saving Time shifts or manual time zone adjustments, wall-clock subtraction (`datetime.now() - prev_time`) falsely registered a 3,600-second jump as an offline sleep gap or created negative time deltas.
+* **Why it Happens**: Local wall-clock time is non-monotonic and subject to external jumps, leap seconds, and DST offsets.
+* **The Clue / Fix**: In long-running daemons:
+  1. Use `time.monotonic()` for interval/tick durations.
+  2. Use UTC ISO strings (`datetime.now(timezone.utc).isoformat()`) for persistent disk timestamps.
+  3. Always defensively clamp deltas: `gap_seconds = max(0.0, gap_seconds)`.
+
+---
+
+### 🧩 Bug Clue 15: The "Silent Screen-Share / Chat App Meeting Trap" (Muted Calls vs Slack Text Chats)
+* **What Happened**: In a 2-hour muted Zoom call or Slack Huddle screen share, audio playback APIs reported 0 active audio sessions, causing false AFK triggers. But simply adding `slack.exe` to a meeting whitelist caused anyone typing on Slack to be immune to AFK even if they left their desk!
+* **Why it Happens**: Dedicated conference tools (`zoom.exe`, `teams.exe`) are only active during meetings, whereas communication hubs (`slack.exe`) are used primarily for asynchronous text messaging.
+* **The Clue / Fix**:
+  1. Implement multi-modal detection: executable process matching for dedicated apps (`zoom.exe`, `webex.exe`), and title-confirmed matching for chat hubs (`TITLE_CONFIRMED_PROCESSES = {"slack.exe"}` checking for `"huddle"`).
+  2. Scope browser meeting keywords to full domains (e.g. `"meet.google.com"`) rather than broad words like `"meet "`.
+
+---
+
+### 🧩 Bug Clue 16: The "04:00 AM Biological Day Rollover Race" (Live Temp File Rollover vs Auditing Previous Day)
+* **What Happened**: At the 04:00 AM biological boundary, the daemon triggered the daily Gemini audit for the concluded day, but the email report came out empty with 0 hours logged!
+* **Why it Happens**: `record_activity` wiped `self.current_data` to a clean template for the new day *before* or *concurrently* with the audit thread calling `storage.get_data()`.
+* **The Clue / Fix**: Never pass a parameterless getter like `get_data()` to asynchronous or cross-thread rollover hooks! Always implement `get_data_for_date(date_str)` that explicitly queries memory or the archived JSON file for that target date.
+
+---
+
+### 🧩 Bug Clue 17: The "SSE DOM Re-render Memory Leak & Observer Churn" (Virtual DOM Memoization & Unchecked InnerHTML Invalidation)
+* **What Happened**: When leaving the web dashboard open for hours, the browser tab became progressively sluggish, consuming high CPU and intermittently canceling smooth scrolls.
+* **Why it Happens**: High-frequency 1-second Server-Sent Events (SSE) updates caused navbar, statusbar, and timeline components to re-render indiscriminately on every tick. Each render called `innerHTML = ...` and created fresh `IntersectionObserver` instances without cleaning up previous observers, leaking memory and churning the DOM tree.
+* **The Clue / Fix**:
+  1. Guard render functions with state hash comparisons (`_lastStateHash`). If the relevant data slice hasn't changed, exit immediately.
+  2. Disconnect existing observers (`this.observer.disconnect()`) before observing new DOM elements.
+  3. Pause background SSE consumption or telemetry rendering when the user is viewing a historical date (`date !== today`).
 

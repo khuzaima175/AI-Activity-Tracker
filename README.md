@@ -10,11 +10,12 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 
 - 🔕 **0% CPU Sensory Engine**: Ultra-lightweight Windows API polling every 5 seconds. Consumes virtually no battery or processing power.
 - 🔒 **100% Privacy-First & Offline Storage**: No screenshots, no video recordings, no third-party cloud analytics. Everything is stored locally in `data/temp_today.json` until the end-of-day distillation.
-- ⏸️ **System Sleep & Offline Gap Tracking**: Automatically detects when the machine is shut down, suspended, or asleep. Gaps $\ge 5$ minutes are cleanly logged as `[⏸️ System Sleep / Offline Gap]`, eliminating hallucinated browsing across reboots.
+- ⏸️ **System Sleep & Offline Gap Tracking (DST & Monotonic Immune)**: Automatically detects when the machine is shut down, suspended, or asleep. Built with `time.monotonic()` tick intervals and UTC-anchored gap math (`last_updated_utc`), eliminating clock drift and phantom gaps across Daylight Saving Time (DST) changes. Gaps $\ge 5$ minutes are cleanly logged as `[⏸️ System Sleep / Offline Gap]`, eliminating hallucinated browsing across reboots.
 - 🎮 **Dedicated Video Game Recognition & Journal**: Games (Factorio, Steam, Mortal Kombat, repacks, emulators) are automatically segregated from software engineering tasks and cataloged in a dedicated gaming journal.
 - 🕒 **Exact Timestamp Tracking**: Tracks and reports exact time intervals (`[19:35 - 19:42]`) for all activities, videos, gaming sessions, and focus blocks.
 - ⏱️ **Retroactive AFK Attribution**: Retroactively reassigns the initial 3-minute idle interval to AFK upon inactivity, completely eliminating the "ghost work" bug.
 - 🔊 **Windows Audio Playback Awareness (`pycaw`)**: Inspects Windows CoreAudio sessions in real time. If a tutorial, conference call, or video is actively rendering sound, the idle threshold relaxes to 30 minutes, preventing false "Away from desk" flags even with zero mouse movement.
+- 🎥 **Silent Screen-Share & Meeting Recognition**: Solves the "silent meeting trap" during muted Zoom, Teams, Webex, Google Meet (`meet.google.com`), or Slack Huddles. Automatically relaxes the AFK threshold to 30 minutes when a meeting process/window is active even with zero audio playback and zero mouse movement, with title confirmation for chat apps (`TITLE_CONFIRMED_PROCESSES`).
 - 🎭 **Custom Title Aliasing & Granular Privacy**:
   - **Block Applications (`ignored_apps`)**: Completely drop any `.exe` from tracking (0s logged, zero data sent to Gemini).
   - **Block Any Websites & URLs (`ignored_titles`)**: Completely drop matching browser tabs, domains, or website URLs with zero logging.
@@ -130,9 +131,9 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 │       │   ├── icons.js        # Zero-dependency Lucide SVG icon engine
 │       │   └── components/     # Day ribbon, metrics, timeline, nav, settings
 │       └── fonts/              # Self-hosted Inter variable font files
-├── tests/                      # Full test suite (61 unit & static contract tests, 100% pass)
+├── tests/                      # Full test suite (66 unit & static contract tests, 100% pass)
 │   ├── test_web_static.py      # Contract tests for design tokens, components & a11y
-│   └── ...                     # Sensory, distillation, storage, and recovery tests
+│   └── ...                     # Sensory, distillation, storage, recovery, and meeting tests
 ├── data/                       # Local activity database (excluded from git)
 │   ├── temp_today.json         # Active day's live metrics
 │   ├── tracker.pid             # Daemon single-instance lock file
@@ -192,7 +193,21 @@ You can tailor tracker behavior, schedule, and privacy controls directly in `con
   "tracker": {
     "tick_interval_seconds": 5,
     "idle_threshold_seconds": 180,
-    "audio_idle_threshold_seconds": 1800
+    "audio_idle_threshold_seconds": 1800,
+    "meeting_idle_threshold_seconds": 1800,
+    "meeting_processes": [
+      "zoom.exe",
+      "teams.exe",
+      "webex.exe",
+      "slack.exe"
+    ],
+    "meeting_keywords": [
+      "zoom meeting",
+      "microsoft teams",
+      "webex",
+      "meet.google.com",
+      "huddle"
+    ]
   },
   "privacy": {
     "ignored_apps": [
@@ -264,6 +279,7 @@ python main.py --status --watch --interval 2
 # Inspect yesterday's metrics or filter by recent hours
 python main.py --status --yesterday
 python main.py --status --hours 4
+# Query historical date status via Web API: GET /api/v1/status?date=YYYY-MM-DD
 
 # Force an immediate Gemini audit and send to email
 python main.py --audit-now
@@ -396,7 +412,7 @@ You can view your real-time dashboard on your phone right now without deploying 
 
 ## 🧪 Running Tests
 
-To run the automated unit and end-to-end test suite (42 offline unit tests passing in ~0.20s):
+To run the automated unit and end-to-end test suite (66 offline unit tests passing in ~0.50s):
 ```bash
 python -m unittest discover -s tests -p "test_*.py"
 ```
