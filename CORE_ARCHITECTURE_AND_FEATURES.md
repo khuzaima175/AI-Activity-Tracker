@@ -362,6 +362,11 @@ The local daemon exposes a high-performance, non-blocking ASGI web server at `ht
   - `POST /api/v1/audit/trigger`: Asynchronous execution of Gemini distillation and multi-channel dispatch.
 
 #### 2. The "Alive Layer" Mathematical Visualizations
+
+<p align="center">
+  <img src="assets/dashboard_overview.png" alt="Feature 10 - The Alive Layer Mathematical Visualizations" width="100%" />
+</p>
+
 - **48px Biological Day Activity Ribbon ([day_ribbon.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/day_ribbon.js))**:
   - Operates on a 24-hour biological window starting at $04:00\text{ AM}$ ($14,400\text{s}$) to avoid unnatural midnight splits.
   - Coordinates computed strictly via relative seconds:
@@ -382,6 +387,11 @@ The local daemon exposes a high-performance, non-blocking ASGI web server at `ht
   - Normalizes 7-point numeric arrays into coordinate pairs bounded by a $60\text{px} \times 20\text{px}$ SVG viewBox with $2\text{px}$ padding.
 
 #### 3. Virtualized 40-Row Chronological Stream ([timeline_stream.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/timeline_stream.js))
+
+<p align="center">
+  <img src="assets/dashboard_timeline.png" alt="Feature 10 - Virtualized 40-Row Chronological Stream & Top Applications" width="100%" />
+</p>
+
 - Employs an `IntersectionObserver` sentinel to paginate large days (180+ sessions) in 40-row increments.
 - **Uncompressed Header & Dedicated Filter Sub-Bar**: Decoupled the timeline header into `.timeline-header-main` (Title, Session Badge, Density Toggle, and a strictly single-line `.timeline-jump-btn` with `white-space: nowrap`) and a dedicated, full-width `.timeline-filter-bar` (Category Color Dot, Filter Name, `✕` Clear Button, and "Show all" link). Prevents control collision and vertical text fracturing.
 - **Responsive 2-Line Row Layout ($\le 768\text{px}$)**: Overrides compact/comfortable fixed row heights with `height: auto !important; min-height: 38px;` to give process titles 100% width on line 1, with timestamps, duration, and process name cleanly aligned on line 2.

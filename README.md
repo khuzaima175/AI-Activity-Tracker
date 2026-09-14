@@ -4,6 +4,10 @@
 
 Tracks your active focus, application usage, and idle periods 100% offline with **0% CPU usage** and **zero screen capturing**. At the end of each day (or on demand), it distills your day's work and calls **Google Gemini** once to produce a comprehensive, deeply personal **Executive Daily Focus Audit & Media Journal** delivered straight to your inbox and local disk.
 
+<p align="center">
+  <img src="assets/dashboard_overview.png" alt="Silent AI Daily Auditor - Executive Web Dashboard" width="100%" />
+</p>
+
 ---
 
 ## 🌟 Key Features
@@ -315,11 +319,20 @@ You can view your real-time dashboard on your phone right now without deploying 
 4. Tap **"Add to Home Screen"** on your mobile browser to run it as a full-screen, native-feeling mobile app.
 
 ### 🎨 3. The "Alive Layer" Visualizations
+
+<p align="center">
+  <img src="assets/dashboard_overview.png" alt="Silent AI Daily Auditor - Alive Layer & Metric Visualizations" width="100%" />
+</p>
+
 - **48px Biological Day Activity Ribbon**: A continuous 24-hour horizontal track (04:00 AM $\to$ 04:00 AM) rendering every active block, hatched offline gaps, a live pulsating "Now" marker with an axis hairline, and a ~2% lighter future region. Clicking or focusing any segment smoothly scrolls to the matching session in the timeline.
 - **120° Radial Focus & Cognitive Stability Gauge**: Real-time attention stability score paired with a switching velocity meter (switches / 10 min) and tinted Lucide status chips (`Balanced Focus`, `Deep Flow`, `Thrashing`).
 - **7-Day Trend Sparklines**: SVG trendlines plotted dynamically across all 4 top KPI cards.
 - **Interactive Category Allocation Bar**: Stacked proportional bar chart and category breakdown with keyboard accessibility and click-to-filter timeline drilldown.
 - **40-Row Virtualized Timeline**: Linear-density stream with phase dividers, Comfortable vs Compact density toggles, popover app inspect menus, and smooth "Jump to Now" scroll anchoring.
+
+<p align="center">
+  <img src="assets/dashboard_timeline.png" alt="Silent AI Daily Auditor - Virtualized Timeline & Top Applications" width="100%" />
+</p>
 
 ### ☁️ 4. Cloud Deployment (Vercel & Supabase)
 - **Vercel Static Edge**: The web frontend lives in `web/static/` and is 100% vanilla ES6/CSS/HTML with self-hosted fonts and inline SVG icons—requiring zero build step and zero Node dependencies. Deploy instantly using the preconfigured [vercel.json](file:///g:/Important%20Projects/AI%20activity%20Tracker/vercel.json).
