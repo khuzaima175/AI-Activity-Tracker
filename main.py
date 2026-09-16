@@ -181,7 +181,10 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
                     yesterday_night_blocks.append(b)
 
             if yesterday_night_blocks:
+                first_start = yesterday_night_blocks[0].get("start")
                 first_start_12 = format_time_12h(first_start)
+                y_active_sec = sum(b.get("duration_seconds", 0) for b in yesterday_night_blocks if b.get("process") != "AFK")
+                comb_active = y_active_sec + work_sec
                 now_str_12 = now_dt.strftime('%I:%M %p')
                 print(f"🌙 Continuous Night Sprint: [{first_start_12} - {now_str_12}] │ Active Work Across Midnight: {format_duration(comb_active)}")
 
