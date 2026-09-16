@@ -363,9 +363,13 @@ export function initTimelineStream(containerEl) {
 
         const { proc, cat, title, dur, time } = row.dataset;
         const rect = row.getBoundingClientRect();
+        const popTop = (rect.bottom + 160 > window.innerHeight)
+          ? Math.max(10, rect.top - 140)
+          : rect.bottom + 4;
+        const popLeft = Math.max(12, Math.min(rect.left + 80, window.innerWidth - 300));
 
         popoverEl.innerHTML = `
-          <div class="popover-menu" style="left: ${Math.min(rect.left + 80, window.innerWidth - 300)}px; top: ${rect.bottom + 4}px;">
+          <div class="popover-menu" style="left: ${popLeft}px; top: ${popTop}px;">
             <div style="font-weight: 600; font-size: 12px; color: var(--text-1); margin-bottom: 4px;">
               ${proc}
             </div>

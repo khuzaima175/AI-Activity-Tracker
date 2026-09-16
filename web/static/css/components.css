@@ -1348,30 +1348,55 @@ svg.icon, .icon {
 }
 
 .drawer-body h1 { font-size: 18px; font-weight: 600; color: var(--text-1); margin: 0 0 12px 0; }
-.drawer-body h2 { font-size: 15px; font-weight: 600; color: var(--text-1); margin: 20px 0 10px 0; }
-.drawer-body h3 { font-size: 13px; font-weight: 600; color: var(--text-1); margin: 16px 0 8px 0; }
+.drawer-body h2 { font-size: 15px; font-weight: 600; color: var(--text-1); margin: 24px 0 10px 0; padding-bottom: 4px; border-bottom: 1px solid var(--border-1); }
+.drawer-body h3 { font-size: 13px; font-weight: 600; color: var(--text-1); margin: 18px 0 8px 0; }
 .drawer-body p  { margin-bottom: 12px; }
-.drawer-body ul { padding-left: 20px; margin-bottom: 12px; }
-.drawer-body li { margin-bottom: 4px; }
-
+.drawer-body ul { padding-left: 20px; margin-bottom: 14px; list-style-type: disc; }
+.drawer-body ol { padding-left: 20px; margin-bottom: 14px; list-style-type: decimal; }
+.drawer-body li { margin-bottom: 6px; }
+.drawer-body blockquote {
+  margin: 12px 0;
+  padding: 8px 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--bg-2);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  color: var(--text-2);
+  font-style: italic;
+}
+.drawer-body .report-inline-code {
+  background: var(--bg-2);
+  padding: 2px 6px;
+  border-radius: var(--r-sm);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.drawer-body .table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  margin: 16px 0;
+  border: 1px solid var(--border-1);
+  border-radius: var(--r-md);
+}
 .drawer-body table {
   width: 100%;
   border-collapse: collapse;
-  margin: 16px 0;
+  margin: 0;
   font-size: 12px;
 }
 
 .drawer-body th {
   border-bottom: 1px solid var(--border-2);
-  padding: 8px 10px;
+  background: var(--bg-2);
+  padding: 10px 12px;
   text-align: left;
-  color: var(--text-3);
-  font-weight: 500;
+  color: var(--text-1);
+  font-weight: 600;
 }
 
 .drawer-body td {
   border-bottom: 1px solid var(--border-1);
-  padding: 8px 10px;
+  padding: 8px 12px;
   color: var(--text-2);
 }
 

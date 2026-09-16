@@ -5,56 +5,113 @@
 
 import { store, renderIcon } from '../state.js';
 
-function renderMarkdownBasic(md) {
-  if (!md) return '<p style="color: var(--text-3); text-align: center; padding: 40px 0;">No report content available.</p>';
-
-  let html = md
+function inlineFormat(text) {
+  if (!text) return '';
+  let s = text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 
-  // Markdown Tables
-  html = html.replace(/((?:\|[^\n]+\|\r?\n)+)/g, (match) => {
-    const lines = match.trim().split(/\r?\n/);
-    if (lines.length < 2) return match;
-    let tableHtml = '<table><thead><tr>';
-    const headerCells = lines[0].split('|').slice(1, -1);
-    for (const c of headerCells) {
-      tableHtml += `<th>${c.trim()}</th>`;
-    }
-    tableHtml += '</tr></thead><tbody>';
-
-    for (let i = 2; i < lines.length; i++) {
-      const cells = lines[i].split('|').slice(1, -1);
-      tableHtml += '<tr>';
-      for (const c of cells) {
-        tableHtml += `<td>${c.trim()}</td>`;
-      }
-      tableHtml += '</tr>';
-    }
-    tableHtml += '</tbody></table>';
-    return tableHtml;
-  });
-
-  // Headers
-  html = html.replace(/^### (.*$)/gim, '<h3>$1</h3>');
-  html = html.replace(/^## (.*$)/gim, '<h2>$1</h2>');
-  html = html.replace(/^# (.*$)/gim, '<h1>$1</h1>');
-
-  // Bold & Italic
-  html = html.replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>');
-  html = html.replace(/\*(.*?)\*/gim, '<em>$1</em>');
-
   // Inline Code
-  html = html.replace(/`([^`]+)`/gim, '<code style="background: var(--bg-2); padding: 2px 6px; border-radius: 4px; color: var(--accent); font-family: var(--font-mono); font-size: 11px;">$1</code>');
+  s = s.replace(/`([^`]+)`/g, '<code class="report-inline-code">$1</code>');
+  // Bold
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  // Italic
+  s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  s = s.replace(/_([^_]+)_/g, '<em>$1</em>');
 
-  // Lists
-  html = html.replace(/^\s*-\s+(.*$)/gim, '<li>$1</li>');
+  return s;
+}
 
-  // Paragraphs
-  html = html.replace(/\n\n/gim, '</p><p>');
+function renderMarkdownBasic(md) {
+  if (!md) return '<p style="color: var(--text-3); text-align: center; padding: 40px 0;">No report content available.</p>';
 
-  return `<p>${html}</p>`;
+  const rawText = md.replace(/\r\n/g, '\n');
+  const rawBlocks = rawText.split(/\n\s*\n/);
+  const outBlocks = [];
+
+  for (let block of rawBlocks) {
+    block = block.trim();
+    if (!block) continue;
+
+    // 1. Table Block
+    if (block.startsWith('|') && block.includes('\n')) {
+      const lines = block.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('|'));
+      if (lines.length >= 2) {
+        let tableHtml = '<div class="table-responsive"><table><thead><tr>';
+        const headerCells = lines[0].split('|').slice(1, -1);
+        for (const c of headerCells) {
+          tableHtml += `<th>${inlineFormat(c.trim())}</th>`;
+        }
+        tableHtml += '</tr></thead><tbody>';
+
+        const startIdx = lines[1].includes('---') ? 2 : 1;
+        for (let i = startIdx; i < lines.length; i++) {
+          const cells = lines[i].split('|').slice(1, -1);
+          tableHtml += '<tr>';
+          for (const c of cells) {
+            tableHtml += `<td>${inlineFormat(c.trim())}</td>`;
+          }
+          tableHtml += '</tr>';
+        }
+        tableHtml += '</tbody></table></div>';
+        outBlocks.push(tableHtml);
+        continue;
+      }
+    }
+
+    // 2. Headings
+    if (/^#{1,4}\s+/.test(block)) {
+      const lines = block.split('\n');
+      const hLine = lines[0];
+      const match = hLine.match(/^(#{1,4})\s+(.*)$/);
+      if (match) {
+        const level = match[1].length;
+        const text = inlineFormat(match[2]);
+        outBlocks.push(`<h${level}>${text}</h${level}>`);
+        if (lines.length > 1) {
+          const rest = lines.slice(1).join('\n');
+          outBlocks.push(`<p>${inlineFormat(rest)}</p>`);
+        }
+        continue;
+      }
+    }
+
+    // 3. Blockquote
+    if (block.startsWith('>')) {
+      const quoteContent = block
+        .split('\n')
+        .map((l) => l.replace(/^>\s?/, ''))
+        .join(' ');
+      outBlocks.push(`<blockquote>${inlineFormat(quoteContent)}</blockquote>`);
+      continue;
+    }
+
+    // 4. Unordered List (- or *)
+    if (/^\s*[-*]\s+/.test(block)) {
+      const rawItems = block.split(/\n\s*[-*]\s+/).filter(Boolean);
+      const listItems = rawItems
+        .map((it) => `<li>${inlineFormat(it.replace(/^\s*[-*]\s+/, '').trim())}</li>`)
+        .join('');
+      outBlocks.push(`<ul>${listItems}</ul>`);
+      continue;
+    }
+
+    // 5. Ordered List (1. 2. 3.)
+    if (/^\s*\d+\.\s+/.test(block)) {
+      const rawItems = block.split(/\n\s*\d+\.\s+/).filter(Boolean);
+      const listItems = rawItems
+        .map((it) => `<li>${inlineFormat(it.replace(/^\s*\d+\.\s+/, '').trim())}</li>`)
+        .join('');
+      outBlocks.push(`<ol>${listItems}</ol>`);
+      continue;
+    }
+
+    // 6. Regular Paragraph
+    outBlocks.push(`<p>${inlineFormat(block.replace(/\n/g, '<br/>'))}</p>`);
+  }
+
+  return outBlocks.join('\n');
 }
 
 export function initAuditViewer(containerEl) {
