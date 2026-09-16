@@ -20,7 +20,8 @@
 12. [Feature 11: Silent Screen-Share & Video Conference Recognition (Meeting Immunity)](#-feature-11-silent-screen-share--video-conference-recognition-meeting-immunity)
 13. [Feature 12: Daylight Saving Time (DST) & Monotonic Time Math](#-feature-12-daylight-saving-time-dst--monotonic-time-math)
 14. [Feature 13: Historical Status Inspection & Biological Day Rollover Race Hardening](#-feature-13-historical-status-inspection--biological-day-rollover-race-hardening)
-15. [Debugging, Testing & Verification Playbook](#-debugging-testing--verification-playbook)
+15. [Feature 14: 12-Hour Executive Watch & Virtualized Single-Line Timeline](#-feature-14-12-hour-executive-watch--virtualized-single-line-timeline)
+16. [Debugging, Testing & Verification Playbook](#-debugging-testing--verification-playbook)
 
 ---
 
@@ -531,10 +532,27 @@ In systems relying purely on wall-clock local time (`datetime.now()`), Daylight 
 
 ---
 
+## 🕒 Feature 14: 12-Hour Executive Watch & Virtualized Single-Line Timeline
+
+### The Challenge
+Internal timestamps throughout the system are recorded in `HH:MM` 24-hour military format to simplify minute-offset math, sorting, and gap detection. However, displaying 24-hour timestamps (`14:35`, `21:00`) in the web UI and CLI produced a rigid technical feel rather than an intuitive, executive daily chronicle. Furthermore, introducing `AM` / `PM` strings caused timeline intervals (`[06:32 AM – 06:34 AM]`) to wrap across multiple lines when column widths were constrained to 110px.
+
+### The Solution
+1. **Decoupled Internal Math from Presentation**:
+   - Internal storage in `data/temp_today.json` continues using 24h `HH:MM` strings for fast, robust minute arithmetic (`parse_time_to_minutes`).
+   - Presentation layers utilize `format_time_12h()` in Python and `formatTime12h()` in JavaScript to render clean 12-hour strings (`[06:32 AM – 06:34 AM]`, `4 AM`, `8 PM`).
+2. **Single-Line Monospace Width Optimization**:
+   - Adjusted `.timeline-time-col` width to `175px` with `white-space: nowrap;` and `font-size: 11.5px` in `web/static/css/components.css`, ensuring start and end intervals fit on a single horizontal row across desktop and mobile.
+3. **Reactive Phase & Axis Parsing**:
+   - The Day Ribbon axis scale renders clear `4 AM`, `8 AM`, `12 PM`, `4 PM`, `8 PM`, `12 AM`, `4 AM` ticks.
+   - Timeline phase headers parse time ranges into sentence-cased overlines with 12-hour intervals (`Morning session · 06:00 AM – 12:00 PM`).
+
+---
+
 ## 🧪 Debugging, Testing & Verification Playbook
 
 ### 1. Running the Automated Test Suite
-The repository includes **66 isolated offline unit & static contract tests** covering the sensory engine, storage, distillation, gaming detection, guardian, web server, design tokens, meeting immunity, and accessibility contracts:
+The repository includes **67 isolated offline unit & static contract tests** covering the sensory engine, storage, distillation, gaming detection, guardian, web server, design tokens, meeting immunity, 12h formatting, and accessibility contracts:
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py"
@@ -542,7 +560,7 @@ python -m unittest discover -s tests -p "test_*.py"
 
 Expected output:
 ```text
-Ran 66 tests in ~0.50s
+Ran 67 tests in ~0.50s
 OK
 ```
 

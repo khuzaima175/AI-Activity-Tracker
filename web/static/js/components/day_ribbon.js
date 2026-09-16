@@ -4,7 +4,7 @@
  * Segments = categories, gaps = hatched neutral, white "now" marker with soft pulsing halo.
  */
 
-import { store, getCategoryMeta, renderIcon } from '../state.js';
+import { store, getCategoryMeta, renderIcon, formatTime12h } from '../state.js';
 
 function parseTimeToBioSec(timeStr) {
   if (!timeStr) return 0;
@@ -92,7 +92,7 @@ export function initDayRibbon(containerEl) {
              data-cat="${item.category}"
              tabindex="0"
              role="button"
-             aria-label="${item.category}: ${item.formatted} (${item.start} to ${item.end}) - ${item.process}">
+             aria-label="${item.category}: ${item.formatted} (${formatTime12h(item.start)} to ${formatTime12h(item.end)}) - ${item.process}">
         </div>
       `;
     });
@@ -106,7 +106,7 @@ export function initDayRibbon(containerEl) {
         `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`
       );
       const nowPct = Math.min(Math.max(((currentBioSec - bioStartSec) / bioTotalSec) * 100, 0), 100);
-      const timeLabel = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const timeLabel = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
 
       nowMarkerHtml = `
         <div class="day-ribbon-now-marker" style="left: ${nowPct.toFixed(2)}%;" title="Now · ${timeLabel}" tabindex="0" role="img" aria-label="Current time: ${timeLabel}">
@@ -142,13 +142,13 @@ export function initDayRibbon(containerEl) {
         </div>
 
         <div class="day-ribbon-scale">
-          <span>04:00</span>
-          <span class="scale-intermediate">08:00</span>
-          <span>12:00</span>
-          <span class="scale-intermediate">16:00</span>
-          <span class="scale-intermediate">20:00</span>
-          <span class="scale-intermediate">00:00</span>
-          <span>04:00</span>
+          <span>4 AM</span>
+          <span class="scale-intermediate">8 AM</span>
+          <span>12 PM</span>
+          <span class="scale-intermediate">4 PM</span>
+          <span class="scale-intermediate">8 PM</span>
+          <span class="scale-intermediate">12 AM</span>
+          <span>4 AM</span>
         </div>
       </div>
     `;
@@ -158,9 +158,11 @@ export function initDayRibbon(containerEl) {
     if (track) {
       const showTooltip = (seg, clientX, clientY) => {
         const { start, end, dur, proc, title, cat } = seg.dataset;
+        const start12 = formatTime12h(start);
+        const end12 = formatTime12h(end);
         tooltipEl.innerHTML = `
           <div class="ribbon-tooltip-title">${proc}: ${title}</div>
-          <div class="ribbon-tooltip-meta">[${start} – ${end}] &bull; ${dur} &bull; ${cat}</div>
+          <div class="ribbon-tooltip-meta">[${start12} – ${end12}] &bull; ${dur} &bull; ${cat}</div>
         `;
         tooltipEl.style.left = `${Math.min(clientX + 12, window.innerWidth - 240)}px`;
         tooltipEl.style.top = `${clientY - 42}px`;

@@ -6,6 +6,7 @@ from core.distillation import (
     build_audit_prompt,
     is_game_activity,
     parse_time_to_minutes,
+    format_time_12h,
     compute_time_gap_minutes,
 )
 
@@ -27,6 +28,18 @@ class TestDistillationGamesAndGaps(unittest.TestCase):
         self.assertEqual(parse_time_to_minutes("01:30"), 90)
         self.assertEqual(parse_time_to_minutes("11:29"), 689)
         self.assertEqual(parse_time_to_minutes("12:31"), 751)
+
+    def test_format_time_12h(self):
+        self.assertEqual(format_time_12h("00:00"), "12:00 AM")
+        self.assertEqual(format_time_12h("06:30"), "06:30 AM")
+        self.assertEqual(format_time_12h("12:00"), "12:00 PM")
+        self.assertEqual(format_time_12h("14:35"), "02:35 PM")
+        self.assertEqual(format_time_12h("21:00"), "09:00 PM")
+        self.assertEqual(format_time_12h("23:59"), "11:59 PM")
+        self.assertEqual(format_time_12h("14:35", leading_zero=False), "2:35 PM")
+        self.assertEqual(format_time_12h("06:30 AM"), "06:30 AM")
+        self.assertEqual(format_time_12h(""), "")
+        self.assertEqual(format_time_12h(None), "")
 
     def test_compute_time_gap_minutes(self):
         # Normal positive gap

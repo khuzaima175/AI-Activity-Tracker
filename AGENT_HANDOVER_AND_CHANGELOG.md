@@ -21,6 +21,24 @@
 
 ## 🛠️ Detailed Changelog & Bug Fix History
 
+### [2026-09-16] — 12-Hour Clock (AM/PM) Migration & Single-Line Timeline Layout
+
+#### 1. Full-Stack 12-Hour Clock (AM/PM) Presentation
+- **Problem**: Time ranges throughout the system were formatted in 24-hour military time (e.g., `06:32`, `14:35`, `21:00`), which felt technical rather than executive.
+- **How It Was Fixed**:
+  - Implemented `format_time_12h(time_str)` in [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py) to reliably transform 24-hour strings into `hh:mm AM/PM` (e.g. `"14:35"` $\to$ `"02:35 PM"`).
+  - Added matching `formatTime12h()` in [web/static/js/state.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/state.js).
+  - Updated Day Ribbon axis markers in [web/static/js/components/day_ribbon.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/day_ribbon.js) to `4 AM, 8 AM, 12 PM, 4 PM, 8 PM, 12 AM, 4 AM`.
+  - Updated timeline intervals, popovers, and phase headers in [web/static/js/components/timeline_stream.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/timeline_stream.js) and [web/services/timeline_service.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/services/timeline_service.py).
+  - Updated terminal status output in [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py).
+- **Files Modified**: [core/distillation.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/core/distillation.py), [web/services/timeline_service.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/services/timeline_service.py), [web/static/js/state.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/state.js), [web/static/js/components/day_ribbon.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/day_ribbon.js), [web/static/js/components/timeline_stream.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/timeline_stream.js), [web/static/js/components/nav_bar.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/nav_bar.js), [main.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/main.py), [tests/test_distillation_games.py](file:///g:/Important%20Projects/AI%20activity%20Tracker/tests/test_distillation_games.py).
+
+#### 2. Timeline Time Column Single-Line Layout
+- **Problem**: When 12-hour intervals with AM/PM (`[06:32 AM – 06:34 AM]`) were rendered, the `.timeline-time-col` width of `110px` caused the end timestamp to wrap to a second line.
+- **How It Was Fixed**:
+  - In [web/static/css/components.css](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/css/components.css), increased `.timeline-time-col` width to `175px`, added `white-space: nowrap;`, adjusted font sizing to `11.5px` and optimized letter spacing for crisp, single-line alignment on desktop and mobile.
+- **Files Modified**: [web/static/css/components.css](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/css/components.css).
+
 ### [2026-09-14] — Comprehensive System Hardening, DST Immunity & Meeting Detection
 
 #### 1. DST & Clock Jump Immunity (Monotonic & UTC Timing)

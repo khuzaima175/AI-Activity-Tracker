@@ -955,10 +955,12 @@ svg.icon, .icon {
 }
 
 .timeline-time-col {
-  width: 110px;
+  width: 175px;
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11.5px;
+  letter-spacing: -0.1px;
+  white-space: nowrap;
   color: var(--text-3);
 }
 
@@ -1587,6 +1589,7 @@ svg.icon, .icon {
     width: auto;
     font-size: 11px;
     margin-left: 20px; /* aligns directly below title */
+    white-space: nowrap;
     color: var(--text-3);
   }
   .timeline-dur-col {

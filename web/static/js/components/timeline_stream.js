@@ -4,7 +4,7 @@
  * 2px color rails, interactive popover, and SSE live highlight animation.
  */
 
-import { store, getCategoryMeta, renderIcon } from '../state.js';
+import { store, getCategoryMeta, renderIcon, formatTime12h } from '../state.js';
 
 const CHUNK_SIZE = 40;
 
@@ -129,15 +129,19 @@ export function initTimelineStream(containerEl) {
         const isLateOrNight = lowerPhase.includes('evening') || lowerPhase.includes('night') || lowerPhase.includes('dawn');
         const phaseIcon = isLateOrNight ? 'moon' : 'sun';
 
-        // Format to sentence case overline: "Night & pre-dawn hours · 00:00 – 06:00"
+        // Format to sentence case overline: "Night & pre-dawn hours · 12:00 AM – 06:00 AM"
         let cleanPhase = currentPhase
           .replace(/[\u{1F300}-\u{1F9FF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]/gu, '')
           .trim();
-        cleanPhase = cleanPhase.replace(/\((.*?)\)/, (m, span) => `· ${span.replace('-', '–')}`);
+        cleanPhase = cleanPhase.replace(/\((.*?)\)/, (m, span) => {
+          const parts = span.split(/[-–]/).map((t) => formatTime12h(t.trim()));
+          return `· ${parts.join(' – ')}`;
+        });
         if (cleanPhase.includes('·')) {
-          const [titlePart, timePart] = cleanPhase.split('·');
+          const [titlePart, ...rest] = cleanPhase.split('·');
+          const timePart = rest.join('·');
           const trimmed = titlePart.trim();
-          cleanPhase = `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1).toLowerCase()} ·${timePart}`;
+          cleanPhase = `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1).toLowerCase()} · ${timePart.trim()}`;
         }
 
         listHtml += `
@@ -153,6 +157,8 @@ export function initTimelineStream(containerEl) {
       const isProtected = item.is_private || item.category === 'Protected';
       const iconName = isProtected ? 'lock' : meta.icon;
       const iconColor = isGap ? 'var(--cat-system)' : meta.hex;
+      const start12 = formatTime12h(item.start);
+      const end12 = formatTime12h(item.end);
 
       listHtml += `
         <li class="timeline-row ${isGap ? 'is-gap' : ''}"
@@ -161,9 +167,9 @@ export function initTimelineStream(containerEl) {
             data-cat="${item.category}"
             data-title="${(item.title || '').replace(/"/g, '&quot;')}"
             data-dur="${item.formatted}"
-            data-time="[${item.start} &ndash; ${item.end}]">
+            data-time="[${start12} &ndash; ${end12}]">
           <div class="timeline-rail" style="background-color: ${iconColor};"></div>
-          <span class="timeline-time-col">[${item.start} &ndash; ${item.end}]</span>
+          <span class="timeline-time-col">[${start12} &ndash; ${end12}]</span>
           <span class="timeline-dur-col">${item.formatted}</span>
           <div class="timeline-icon-col" style="color: ${iconColor};">
             ${renderIcon(iconName)}

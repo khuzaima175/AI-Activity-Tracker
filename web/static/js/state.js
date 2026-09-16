@@ -66,6 +66,22 @@ export function renderIcon(name, className = 'icon', style = '') {
   return renderIconSvg(name, className, style);
 }
 
+export function formatTime12h(timeStr, leadingZero = true) {
+  if (!timeStr || typeof timeStr !== 'string') return '';
+  const clean = timeStr.trim();
+  if (/am|pm/i.test(clean)) return clean;
+  const parts = clean.split(':');
+  if (parts.length < 2) return clean;
+  let h = parseInt(parts[0], 10);
+  const m = String(parseInt(parts[1], 10) || 0).padStart(2, '0');
+  if (isNaN(h)) return clean;
+  const period = h < 12 ? 'AM' : 'PM';
+  h = h % 12;
+  if (h === 0) h = 12;
+  const hStr = leadingZero ? String(h).padStart(2, '0') : String(h);
+  return `${hStr}:${m} ${period}`;
+}
+
 class AppStore {
   constructor() {
     this.state = {

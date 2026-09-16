@@ -15,6 +15,7 @@ from core.config import AppConfig, load_config
 from core.distillation import (
     compute_fragmentation_metrics,
     format_duration,
+    format_time_12h,
     is_game_activity,
     parse_time_to_minutes,
 )
@@ -108,15 +109,15 @@ def _get_badge(proc: str, title: str) -> str:
 def _get_phase_info(time_str: str) -> str:
     m = parse_time_to_minutes(time_str)
     if m < 360:
-        return "🌙 Night & Pre-Dawn Hours (00:00 - 06:00)"
+        return "🌙 Night & Pre-Dawn Hours (12:00 AM - 06:00 AM)"
     elif m < 720:
-        return "🌅 Morning Session (06:00 - 12:00)"
+        return "🌅 Morning Session (06:00 AM - 12:00 PM)"
     elif m < 1020:
-        return "☀️ Midday & Afternoon Focus (12:00 - 17:00)"
+        return "☀️ Midday & Afternoon Focus (12:00 PM - 05:00 PM)"
     elif m < 1260:
-        return "🌆 Evening Wind-Down (17:00 - 21:00)"
+        return "🌆 Evening Wind-Down (05:00 PM - 09:00 PM)"
     else:
-        return "🌙 Late-Night Sprint (21:00 - 24:00)"
+        return "🌙 Late-Night Sprint (09:00 PM - 12:00 AM)"
 
 
 class TimelineService:
@@ -329,7 +330,9 @@ class TimelineService:
 
         d_sess = frag_data.get("longest_dev_session", {})
         dev_fmt = d_sess.get("formatted") if d_sess.get("duration_seconds", 0) >= 300 else None
-        dev_span = f"[{d_sess.get('start')} - {d_sess.get('end')}]" if (dev_fmt and d_sess.get("start")) else None
+        dev_start = format_time_12h(d_sess.get("start", ""))
+        dev_end = format_time_12h(d_sess.get("end", ""))
+        dev_span = f"[{dev_start} - {dev_end}]" if (dev_fmt and dev_start) else None
 
         cog_flow = CognitiveFlowSchema(
             level=frag_data.get("level", "Deep Flow State 🌊"),
@@ -355,7 +358,7 @@ class TimelineService:
                 process=active_window_info.get("process", "System"),
                 title=_clean_title(active_window_info.get("title", ""), active_window_info.get("process", "")),
                 is_afk=active_window_info.get("is_afk", False),
-                timestamp=datetime.now().strftime("%H:%M:%S"),
+                timestamp=datetime.now().strftime("%I:%M:%S %p"),
             )
 
         return StatusResponseSchema(
@@ -438,8 +441,8 @@ class TimelineService:
         for item in merged:
             raw_phase = _get_phase_info(item["start"])
             # If we crossed midnight after late-night sprint, keep post-midnight blocks at the end
-            if raw_phase == "🌙 Night & Pre-Dawn Hours (00:00 - 06:00)" and "🌙 Late-Night Sprint (21:00 - 24:00)" in seen_phases:
-                phase_name = "🌙 Post-Midnight & Pre-Dawn Sprint (00:00 - 06:00)"
+            if "Night & Pre-Dawn Hours" in raw_phase and any("Late-Night Sprint" in p for p in seen_phases):
+                phase_name = "🌙 Post-Midnight & Pre-Dawn Sprint (12:00 AM - 06:00 AM)"
             else:
                 phase_name = raw_phase
 
@@ -500,7 +503,7 @@ class TimelineService:
                 focus_score = score_match.group(1)
 
             mtime = report_file.stat().st_mtime
-            gen_at = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
+            gen_at = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %I:%M %p")
 
             return AuditResponseSchema(
                 date=d_str,

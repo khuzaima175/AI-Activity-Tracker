@@ -75,6 +75,31 @@ def format_minutes_to_time(minutes: int) -> str:
     return f"{m // 60:02d}:{m % 60:02d}"
 
 
+def format_time_12h(time_str: str, leading_zero: bool = True) -> str:
+    """Convert 'HH:MM' (24-hour) string to 12-hour AM/PM format (e.g. '02:35 PM' or '2:35 PM').
+    
+    If the string is already in AM/PM or invalid, safely returns the input.
+    """
+    if not time_str or not isinstance(time_str, str):
+        return ""
+    clean = time_str.strip()
+    if any(m in clean.upper() for m in ("AM", "PM")):
+        return clean
+    try:
+        parts = clean.split(":")
+        h = int(parts[0])
+        m = int(parts[1]) if len(parts) > 1 else 0
+        period = "AM" if h < 12 else "PM"
+        h12 = h % 12
+        if h12 == 0:
+            h12 = 12
+        if leading_zero:
+            return f"{h12:02d}:{m:02d} {period}"
+        return f"{h12}:{m:02d} {period}"
+    except Exception:
+        return time_str
+
+
 def compute_time_gap_minutes(prev_end_m: int, next_start_m: int) -> int:
     """Calculate positive minutes between two 'HH:MM' times.
 

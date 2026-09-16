@@ -135,7 +135,12 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
     (00:00 - 05:00), automatically displays the ongoing continuous session from yesterday
     evening across midnight!
     """
-    from core.distillation import format_duration, parse_time_to_minutes, compute_fragmentation_metrics
+    from core.distillation import (
+        format_duration,
+        format_time_12h,
+        parse_time_to_minutes,
+        compute_fragmentation_metrics,
+    )
 
     now_dt = datetime.now()
 
@@ -176,10 +181,9 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
                     yesterday_night_blocks.append(b)
 
             if yesterday_night_blocks:
-                first_start = yesterday_night_blocks[0].get("start")
-                y_active_sec = sum(b.get("duration_seconds", 0) for b in yesterday_night_blocks if b.get("process") != "AFK")
-                comb_active = y_active_sec + work_sec
-                print(f"🌙 Continuous Night Sprint: [{first_start} - {now_dt.strftime('%H:%M')}] │ Active Work Across Midnight: {format_duration(comb_active)}")
+                first_start_12 = format_time_12h(first_start)
+                now_str_12 = now_dt.strftime('%I:%M %p')
+                print(f"🌙 Continuous Night Sprint: [{first_start_12} - {now_str_12}] │ Active Work Across Midnight: {format_duration(comb_active)}")
 
     # Attention Flow & Cognitive Stability (Fragmentation Index)
     timeline_blocks = data.get("timeline_blocks", [])
@@ -205,7 +209,9 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
         dev_sess = frag.get("longest_dev_session", {})
         if dev_sess.get("duration_seconds", 0) >= 600:
             d_dur = dev_sess.get("formatted", "0m")
-            d_span = f"[{dev_sess.get('start')} - {dev_sess.get('end')}]" if dev_sess.get("start") else ""
+            d_start_12 = format_time_12h(dev_sess.get("start"))
+            d_end_12 = format_time_12h(dev_sess.get("end"))
+            d_span = f"[{d_start_12} - {d_end_12}]" if dev_sess.get("start") else ""
             print(f"  • Unified AI Dev Arc:  {d_dur} continuous AI & Engineering sprint {d_span}")
 
     # 1. Real-Time Category Allocation Breakdown
@@ -340,25 +346,27 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
         def get_phase_info(time_str: str) -> str:
             m = parse_time_to_minutes(time_str)
             if m < 360:
-                return "🌙 Night & Pre-Dawn Hours (00:00 - 06:00)"
+                return "🌙 Night & Pre-Dawn Hours (12:00 AM - 06:00 AM)"
             elif m < 720:
-                return "🌅 Morning Session (06:00 - 12:00)"
+                return "🌅 Morning Session (06:00 AM - 12:00 PM)"
             elif m < 1020:
-                return "☀️ Midday & Afternoon Focus (12:00 - 17:00)"
+                return "☀️ Midday & Afternoon Focus (12:00 PM - 05:00 PM)"
             elif m < 1260:
-                return "🌆 Evening Wind-Down (17:00 - 21:00)"
+                return "🌆 Evening Wind-Down (05:00 PM - 09:00 PM)"
             else:
-                return "🌙 Late-Night Sprint (21:00 - 24:00)"
+                return "🌙 Late-Night Sprint (09:00 PM - 12:00 AM)"
 
         def print_item(item):
             dur_f = format_duration(item["duration"])
             badge = get_badge(item["process"], item["clean_title"])
             clean_title_display = item["clean_title"] if len(item["clean_title"]) <= 65 else item["clean_title"][:62] + "..."
+            start_12 = format_time_12h(item.get("start", ""))
+            end_12 = format_time_12h(item.get("end", ""))
             if item["process"] == "AFK":
-                print(f"  [{item['start']} - {item['end']}] ({dur_f:>4})  {badge}  Away From Desk / Rest Break")
+                print(f"  [{start_12} - {end_12}] ({dur_f:>4})  {badge}  Away From Desk / Rest Break")
             else:
                 proc_label = item["process"][:-4] if item["process"].lower().endswith(".exe") else item["process"]
-                print(f"  [{item['start']} - {item['end']}] ({dur_f:>4})  {badge}  {proc_label}: {clean_title_display}")
+                print(f"  [{start_12} - {end_12}] ({dur_f:>4})  {badge}  {proc_label}: {clean_title_display}")
 
         if yesterday_night_blocks and not view_yesterday:
             merged_y = process_blocks(yesterday_night_blocks)
@@ -366,7 +374,7 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
                 print("  ─── 🌙 Yesterday Late-Night Flow (Bridged Across Midnight) ───")
                 for item in merged_y[-10:]:
                     print_item(item)
-                print("  ─── ☀️ Today (00:00 - Present) ───")
+                print("  ─── ☀️ Today (12:00 AM - Present) ───")
 
         merged_today = process_blocks(timeline_blocks)
         if hours_limit:
@@ -600,7 +608,7 @@ def main():
                     storage.reload()
                     os.system("cls" if os.name == "nt" else "clear")
                     print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit)
-                    print(f"\n[🔄 Live Watch Mode] Updating every {args.interval}s │ Press Ctrl+C to exit")
+                    print(f"\n[🔄 Live Watch Mode · {datetime.now().strftime('%I:%M:%S %p')}] Updating every {args.interval}s │ Press Ctrl+C to exit")
                     time.sleep(args.interval)
             except KeyboardInterrupt:
                 print("\n[Exited Live Watch Mode]")

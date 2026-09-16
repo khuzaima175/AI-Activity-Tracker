@@ -300,7 +300,7 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
 
       if (statusbarHash !== lastStatusbarHash) {
         lastStatusbarHash = statusbarHash;
-        const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const nowTime = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
 
         statusbarEl.innerHTML = `
           <div class="statusbar-left">

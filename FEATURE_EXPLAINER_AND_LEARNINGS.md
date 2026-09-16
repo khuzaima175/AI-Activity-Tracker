@@ -30,7 +30,8 @@
 17. [🎥 Silent Screen-Share & Video Conference Meeting Immunity](#17-🎥-silent-screen-share--video-conference-meeting-immunity)
 18. [🌐 Daylight Saving Time (DST) & Monotonic Time Math](#18-🌐-daylight-saving-time-dst--monotonic-time-math)
 19. [📅 04:00 AM Biological Day Rollover & Historical State Synchronization](#19-📅-0400-am-biological-day-rollover--historical-state-synchronization)
-20. [🧠 The Bug Clue & Memory Bank (Clues 1 to 17)](#20-🧠-the-bug-clue--memory-bank-keep-this-for-future-projects)
+20. [🧠 The Bug Clue & Memory Bank (Clues 1 to 18)](#20-🧠-the-bug-clue--memory-bank-keep-this-for-future-projects)
+21. [🕒 12-Hour Executive Watch & Virtualized Single-Line Timeline](#21-🕒-12-hour-executive-watch--virtualized-single-line-timeline)
 
 ---
 
@@ -979,4 +980,26 @@ Here are real bugs, why they happen, and the exact clues to remember them when w
   1. Guard render functions with state hash comparisons (`_lastStateHash`). If the relevant data slice hasn't changed, exit immediately.
   2. Disconnect existing observers (`this.observer.disconnect()`) before observing new DOM elements.
   3. Pause background SSE consumption or telemetry rendering when the user is viewing a historical date (`date !== today`).
+
+---
+
+### 🧩 Bug Clue 18: The "12-Hour Timestamp Wrapping & Monospace Width Trap"
+* **What Happened**: Converting 24-hour time (`06:32 – 06:34`) to 12-hour AM/PM (`06:32 AM – 06:34 AM`) caused timeline rows to wrap into awkward 2-line stacks (`[06:32 AM –` on line 1, `06:32 AM]` on line 2).
+* **Why it Happens**: Fixed column widths designed for 13-character strings (`110px`) overflow when receiving 21-character strings.
+* **The Clue / Fix**:
+  1. Add `white-space: nowrap;` and adjust column widths (`width: 175px;`) for time spans.
+  2. Decouple internal mathematical storage (24-hour `HH:MM` for monotonic math) from presentation helpers (`format_time_12h()` and `formatTime12h()`).
+
+---
+
+## 21. 🕒 12-Hour Executive Watch & Virtualized Single-Line Timeline
+
+### Why We Built It
+24-hour military time (`14:35`, `21:00`) is practical for machine sorting, but human executive dashboards and life chronicles feel far more natural and readable in 12-hour AM/PM (`02:35 PM`, `09:00 PM`).
+
+### How It Works
+- **Zero-Latency Formatting**: Time transformations run in $O(1)$ without affecting background tick performance.
+- **Single-Line Monospace Polish**: Clean `[06:32 AM – 06:34 AM]` spans with tabular mono alignment.
+- **Consistent Synchrony**: Web Day Ribbon (`4 AM` $\to$ `4 AM`), Timeline Stream, API payloads, and Terminal Watch mode all share unified 12-hour formatting.
+
 

@@ -16,7 +16,7 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 - 🔒 **100% Privacy-First & Offline Storage**: No screenshots, no video recordings, no third-party cloud analytics. Everything is stored locally in `data/temp_today.json` until the end-of-day distillation.
 - ⏸️ **System Sleep & Offline Gap Tracking (DST & Monotonic Immune)**: Automatically detects when the machine is shut down, suspended, or asleep. Built with `time.monotonic()` tick intervals and UTC-anchored gap math (`last_updated_utc`), eliminating clock drift and phantom gaps across Daylight Saving Time (DST) changes. Gaps $\ge 5$ minutes are cleanly logged as `[⏸️ System Sleep / Offline Gap]`, eliminating hallucinated browsing across reboots.
 - 🎮 **Dedicated Video Game Recognition & Journal**: Games (Factorio, Steam, Mortal Kombat, repacks, emulators) are automatically segregated from software engineering tasks and cataloged in a dedicated gaming journal.
-- 🕒 **Exact Timestamp Tracking**: Tracks and reports exact time intervals (`[19:35 - 19:42]`) for all activities, videos, gaming sessions, and focus blocks.
+- 🕒 **Exact Timestamp Tracking (12-Hour Executive Watch)**: Tracks and reports exact time intervals (`[07:35 PM – 07:42 PM]`, `[06:32 AM – 06:34 AM]`) for all activities, videos, gaming sessions, and focus blocks.
 - ⏱️ **Retroactive AFK Attribution**: Retroactively reassigns the initial 3-minute idle interval to AFK upon inactivity, completely eliminating the "ghost work" bug.
 - 🔊 **Windows Audio Playback Awareness (`pycaw`)**: Inspects Windows CoreAudio sessions in real time. If a tutorial, conference call, or video is actively rendering sound, the idle threshold relaxes to 30 minutes, preventing false "Away from desk" flags even with zero mouse movement.
 - 🎥 **Silent Screen-Share & Meeting Recognition**: Solves the "silent meeting trap" during muted Zoom, Teams, Webex, Google Meet (`meet.google.com`), or Slack Huddles. Automatically relaxes the AFK threshold to 30 minutes when a meeting process/window is active even with zero audio playback and zero mouse movement, with title confirmation for chat apps (`TITLE_CONFIRMED_PROCESSES`).
@@ -355,7 +355,7 @@ You can view your real-time dashboard on your phone right now without deploying 
   • Context Transitions: 336 total switches (171 app switches, 165 tab glances)
   • Flow Distribution:   66.1% Deep Flow 🌊 │ 30.0% Balanced ⚖️ │ 3.9% Thrashing ⚡
   • Longest Flow Block:  55m in chrome (Home - NetMirror)
-  • Unified AI Dev Arc:  48m continuous AI & Engineering sprint [00:21 - 01:12]
+  • Unified AI Dev Arc:  48m continuous AI & Engineering sprint [12:21 AM - 01:09 AM]
 
 --------------------------------------------------------------------
 📈 REAL-TIME TIME ALLOCATION:
@@ -398,17 +398,18 @@ You can view your real-time dashboard on your phone right now without deploying 
 --------------------------------------------------------------------
 🕒 CHRONOLOGICAL TIMELINE (Clean Flow with Exact Times):
 --------------------------------------------------------------------
-  [11:41 - 11:42] ( 45s)  💻  Antigravity IDE: AI activity Tracker - distillation.py
-  [11:42 - 11:42] ( 40s)  💻  Antigravity IDE: AI activity Tracker - test_fragmentation.py
-  [11:43 - 11:43] ( 55s)  💻  Antigravity IDE: AI activity Tracker - CORE_ARCHITECTURE_AND_...
-  [11:44 - 11:45] ( 55s)  📺  chrome: Coke Studio Season 8| Tajdar-e-Haram| Atif Aslam | YouTube
-  [11:48 - 11:49] (  3m)  ☕  Away From Desk / Rest Break
-  [11:49 - 11:51] (  2m)  💻  Antigravity IDE: AI activity Tracker - Walkthrough
-  [11:52 - 12:01] (  8m)  💻  Antigravity IDE: AI activity Tracker - FEATURE_EXPLAINER_AND_...
-  [12:04 - 12:05] ( 30s)  🌐  chrome: LLM Leaderboard - Best Text & Chat AI Models Compared
-  [12:12 - 12:12] ( 20s)  🌐  Peace: Peter's Equalizer APO Configuration Extension (Peace) 1.6...
-  [12:17 - 12:18] (  1m)  🔒  chrome: [Protected Bank Content]
-  [12:18 - 12:22] (  3m)  💻  Antigravity IDE: AI activity Tracker - CORE_ARCHITECTURE_AND_...
+  ─── ☀️ Morning Session (06:00 AM - 12:00 PM) ───
+  [11:41 AM - 11:42 AM] ( 45s)  💻  Antigravity IDE: AI activity Tracker - distillation.py
+  [11:42 AM - 11:42 AM] ( 40s)  💻  Antigravity IDE: AI activity Tracker - test_fragmentation.py
+  [11:43 AM - 11:43 AM] ( 55s)  💻  Antigravity IDE: AI activity Tracker - CORE_ARCHITECTURE_AND_...
+  [11:44 AM - 11:45 AM] ( 55s)  📺  chrome: Coke Studio Season 8| Tajdar-e-Haram| Atif Aslam | YouTube
+  [11:48 AM - 11:49 AM] (  3m)  ☕  Away From Desk / Rest Break
+  [11:49 AM - 11:51 AM] (  2m)  💻  Antigravity IDE: AI activity Tracker - Walkthrough
+  [11:52 AM - 12:01 PM] (  8m)  💻  Antigravity IDE: AI activity Tracker - FEATURE_EXPLAINER_AND_...
+  [12:04 PM - 12:05 PM] ( 30s)  🌐  chrome: LLM Leaderboard - Best Text & Chat AI Models Compared
+  [12:12 PM - 12:12 PM] ( 20s)  🌐  Peace: Peter's Equalizer APO Configuration Extension (Peace) 1.6...
+  [12:17 PM - 12:18 PM] (  1m)  🔒  chrome: [Protected Bank Content]
+  [12:18 PM - 12:22 PM] (  3m)  💻  Antigravity IDE: AI activity Tracker - CORE_ARCHITECTURE_AND_...
 ====================================================================
 ```
 
