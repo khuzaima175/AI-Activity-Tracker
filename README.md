@@ -148,6 +148,7 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 ├── setup_autostart.py          # Configures silent boot shortcut in shell:startup
 ├── create_desktop_shortcuts.py # Generates handy one-click desktop shortcuts
 ├── launch_tracker.vbs          # Invisible background launcher (0 console windows)
+├── start_web.bat                # One-click web dashboard launcher & auto-opens browser
 ├── start_tracker.bat           # Quick launcher script
 ├── stop_tracker.bat            # Quick stop script
 ├── status.bat                  # One-click terminal status check
@@ -256,8 +257,8 @@ To place convenient shortcuts directly on your Windows Desktop, run:
 ```bash
 python create_desktop_shortcuts.py
 ```
-This gives you:
-- **`Daily Tracker Status`**: Instantly pops open your real-time stats and chronological timeline.
+- **`Web Dashboard`**: Instantly starts the web server and pops open your interactive dashboard in your default browser.
+- **`Daily Tracker Status`**: Instantly pops open your real-time stats and chronological timeline in terminal.
 - **`Send Daily Audit to Email`**: Forces an immediate Gemini audit, generates the Markdown report, and sends the HTML email.
 
 ### Enable Silent Autostart on Boot

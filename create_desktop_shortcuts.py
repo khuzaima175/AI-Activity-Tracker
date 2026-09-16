@@ -23,9 +23,11 @@ def create_desktop_shortcuts():
     project_dir = Path(__file__).resolve().parent
     status_bat = project_dir / "status.bat"
     audit_bat = project_dir / "audit_now.bat"
+    web_bat = project_dir / "start_web.bat"
 
     shortcuts = [
-        ("Daily Tracker Status.lnk", status_bat, "View your real-time daily tracked activity"),
+        ("Web Dashboard.lnk", web_bat, "Open the Silent AI Daily Auditor interactive web dashboard"),
+        ("Daily Tracker Status.lnk", status_bat, "View your real-time daily tracked activity in terminal"),
         ("Send Daily Audit to Email.lnk", audit_bat, "Trigger Gemini daily audit and send report to email"),
     ]
 
