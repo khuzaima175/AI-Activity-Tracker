@@ -112,6 +112,8 @@ export function initTimelineStream(containerEl) {
     if (shouldInitialJump) {
       hasAutoJumpedToday = true;
       visibleCount = filteredItems.length;
+    } else if (!isToday) {
+      visibleCount = filteredItems.length;
     }
 
     // Reset pagination chunk on filter or date change

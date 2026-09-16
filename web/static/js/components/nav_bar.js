@@ -41,7 +41,6 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
       const topbarHash = JSON.stringify({
         selectedDate,
         availableDates,
-        todayDateStr: statusData?.date,
         connectionState,
         isAuditing,
         hasReport: Boolean(auditReport && auditReport.exists),
@@ -51,12 +50,12 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
       if (topbarHash !== lastTopbarHash) {
         lastTopbarHash = topbarHash;
 
+        const currentLiveDateStr = availableDates.length > 0 ? availableDates[0] : null;
+        const historicalDates = availableDates.filter((d) => d !== 'today' && d !== currentLiveDateStr);
+
         let dateOptions = `<option value="today" ${selectedDate === 'today' ? 'selected' : ''}>Today (Live)</option>`;
-        const todayDateStr = statusData?.date || (availableDates.length > 0 ? availableDates[0] : null);
-        for (const d of availableDates) {
-          if (d !== 'today' && d !== todayDateStr) {
-            dateOptions += `<option value="${d}" ${selectedDate === d ? 'selected' : ''}>${d}</option>`;
-          }
+        for (const d of historicalDates) {
+          dateOptions += `<option value="${d}" ${selectedDate === d ? 'selected' : ''}>${d}</option>`;
         }
 
         let connClass = 'connected';
@@ -119,7 +118,7 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
         if (dateSelect) {
           dateSelect.onchange = async (e) => {
             const newDate = e.target.value;
-            store.setState({ selectedDate: newDate });
+            store.setState({ selectedDate: newDate, activeCategoryFilter: null, activeAppFilter: null });
             try {
               const [status, timeline, audit] = await Promise.all([
                 fetchStatus(newDate),
@@ -145,10 +144,10 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
               sheet.id = 'mobileDateSheetRoot';
               document.body.appendChild(sheet);
             }
-            const todayDateStr = statusData?.date || (availableDates.length > 0 ? availableDates[0] : null);
+            const currentLiveDateStr = availableDates.length > 0 ? availableDates[0] : null;
             const dates = [
               { id: 'today', label: 'Today (Live)' },
-              ...availableDates.filter((d) => d !== 'today' && d !== todayDateStr).map((d) => ({ id: d, label: d })),
+              ...availableDates.filter((d) => d !== 'today' && d !== currentLiveDateStr).map((d) => ({ id: d, label: d })),
             ];
             sheet.innerHTML = `
               <div class="date-sheet-backdrop" id="closeDateSheetBackdrop"></div>
@@ -186,7 +185,7 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
                 const newDate = item.dataset.date;
                 closeSheet();
                 if (newDate === selectedDate) return;
-                store.setState({ selectedDate: newDate });
+                store.setState({ selectedDate: newDate, activeCategoryFilter: null, activeAppFilter: null });
                 try {
                   const [status, timeline, audit] = await Promise.all([
                     fetchStatus(newDate),

@@ -68,7 +68,7 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
     const topApps = statusData.top_apps || [];
 
     // Perf guard: Only re-render if metrics aggregates or filter changed (skips 1s active_window ticks)
-    const metricsHash = `${statusData.total_formatted}|${statusData.active_work_formatted}|${statusData.work_percentage}|${statusData.afk_formatted}|${cog.switches_per_10m}|${cog.level}|${categories.length}|${topApps.length}`;
+    const metricsHash = `${statusData.date || ''}|${statusData.total_formatted}|${statusData.active_work_formatted}|${statusData.work_percentage}|${statusData.afk_formatted}|${cog.switches_per_10m}|${cog.level}|${categories.length}|${topApps.length}`;
     if (metricsHash === lastMetricsHash && activeCategoryFilter === lastActiveFilter) {
       return;
     }
