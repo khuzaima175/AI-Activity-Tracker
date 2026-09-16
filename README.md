@@ -5,7 +5,7 @@
 Tracks your active focus, application usage, and idle periods 100% offline with **0% CPU usage** and **zero screen capturing**. At the end of each day (or on demand), it distills your day's work and calls **Google Gemini** once to produce a comprehensive, deeply personal **Executive Daily Focus Audit & Media Journal** delivered straight to your inbox and local disk.
 
 <p align="center">
-  <img src="assets/dashboard_overview.png" alt="Silent AI Daily Auditor - Executive Web Dashboard" width="100%" />
+  <img src="assets/AI Activity.png" alt="Silent AI Daily Auditor - Executive Web Dashboard" width="100%" />
 </p>
 
 ---
@@ -322,7 +322,7 @@ You can view your real-time dashboard on your phone right now without deploying 
 ### 🎨 3. The "Alive Layer" Visualizations
 
 <p align="center">
-  <img src="assets/dashboard_overview.png" alt="Silent AI Daily Auditor - Alive Layer & Metric Visualizations" width="100%" />
+  <img src="assets/AI Activity.png" alt="Silent AI Daily Auditor - Alive Layer & Metric Visualizations" width="100%" />
 </p>
 
 - **48px Biological Day Activity Ribbon**: A continuous 24-hour horizontal track (04:00 AM $\to$ 04:00 AM) rendering every active block, hatched offline gaps, a live pulsating "Now" marker with an axis hairline, and a ~2% lighter future region. Clicking or focusing any segment smoothly scrolls to the matching session in the timeline.

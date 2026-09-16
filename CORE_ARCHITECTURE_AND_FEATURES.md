@@ -365,7 +365,7 @@ The local daemon exposes a high-performance, non-blocking ASGI web server at `ht
 #### 2. The "Alive Layer" Mathematical Visualizations
 
 <p align="center">
-  <img src="assets/dashboard_overview.png" alt="Feature 10 - The Alive Layer Mathematical Visualizations" width="100%" />
+  <img src="assets/AI Activity.png" alt="Feature 10 - The Alive Layer Mathematical Visualizations" width="100%" />
 </p>
 
 - **48px Biological Day Activity Ribbon ([day_ribbon.js](file:///g:/Important%20Projects/AI%20activity%20Tracker/web/static/js/components/day_ribbon.js))**:
