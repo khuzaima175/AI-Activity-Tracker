@@ -25,7 +25,7 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
   - **Block Any Websites & URLs (`ignored_titles`)**: Completely drop matching browser tabs, domains, or website URLs with zero logging.
   - **Mask Sensitive Titles (`mask_titles`)**: Redacts banking and password managers to `[Protected <Keyword> Content]`.
   - **Custom Aliases (`custom_title_masks`)**: Map private websites, personal domains, or internal projects to custom labels (e.g. `"Doing Something Strange"`, `"Private Research"`), keeping real URLs, domains, and page titles 100% hidden from Gemini.
-- ⚡ **Context-Thrashing & Attention Fragmentation Index (Vibe Coding Aware)**: Calculates window/tab transition velocity normalized to 10-minute active blocks. Intelligently differentiates chaotic social media distraction from high-speed modern **Vibe Coding Flow** (rapid iterations between Cursor/Antigravity IDE, terminal, AI chatbots like Claude/ChatGPT, and localhost previews).
+- ⚡ **Context-Thrashing & Attention Fragmentation Index (AI Velocity Aware)**: Calculates window/tab transition velocity normalized to 10-minute active blocks. Intelligently differentiates chaotic social media distraction from high-speed **AI-Native Velocity & Rapid Iteration Flow** (rapid iterations between Cursor/Antigravity IDE, terminal, AI reasoning models like Claude/ChatGPT, and localhost previews).
 - 🧬 **Unified AI Dev Arc & 30-Minute Macro-Session Smoothing**: Combines multi-tool engineering workflows into unbroken focus arcs and smooths out short testing/bug-hunting spikes across a 30-minute macro window.
 - 🧘 **Focus Guardian & Anti-Nuisance Filter**: Proactively monitors continuous distraction time on entertainment/social media during your core focus hours (e.g. 09:00 - 18:00) with automatic whitelisting for programming tutorials and technical creators (ThePrimeagen, Fireship, Karpathy, 3Blue1Brown).
 - 🚀 **Morning Launchpad (Next-Day Directives)**: Automatically extracts unfinished work files and end-of-day sessions to generate 3 low-friction startup directives for the following morning.
@@ -71,7 +71,7 @@ Tracks your active focus, application usage, and idle periods 100% offline with 
 ┌─────────────────────────────────────────────────────────────┐
 │  TIER 2: The Data Distillation Engine                       │
 │  - Attention Fragmentation & Switching Velocity Calculation │
-│  - Vibe Coding Toolchain clustering (IDE, AI models, terms) │
+│  - AI-Native Toolchain clustering (IDE, AI models, terminal)│
 │  - 30-Minute Macro-Session Arc smoothing & Unified Dev Arc  │
 │  - Identifies wall-clock gaps (>= 5m) & logs sleep pauses   │
 │  - Classifies games (Factorio, Steam, Mortal Kombat)        │
