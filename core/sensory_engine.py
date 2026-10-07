@@ -137,6 +137,19 @@ class SensoryEngine:
         self.current_window_process = ""
         self.current_window_title = ""
         self._was_afk = False
+        self._suspended = False
+        from core.power_events import PowerEventMonitor
+        self._power_monitor = PowerEventMonitor(self._on_power_event)
+
+    def _on_power_event(self, kind):
+        self._suspended=True
+        self.storage.record_power_event(kind)
+        if kind == 'resume':
+            # Never turn a short sleep into an active sample of the same app.
+            self.last_tick_monotonic=time.monotonic()
+            self.last_tick_time=self.last_tick_monotonic
+            self._was_afk=False
+            self._suspended=False
 
     TITLE_CONFIRMED_PROCESSES = {"slack.exe", "slack"}
 
@@ -152,9 +165,11 @@ class SensoryEngine:
             return kw_hit
 
         meeting_procs = [p.lower() for p in getattr(self.config.tracker, "meeting_processes", [])]
-        if proc in meeting_procs or any(p in proc for p in meeting_procs):
-            return True
-        return kw_hit
+        # A foreground chat client is not proof of an active call. Require a
+        # call-specific title as well; silent screen shares can still qualify.
+        call_markers = ("meeting", "google meet:", "huddle", "in call", "call in progress", "screen sharing", "meet.google.com")
+        known_process = proc in meeting_procs
+        return (known_process or kw_hit) and any(k in title_lower for k in call_markers)
 
     def get_active_window_info(self) -> Tuple[str, str]:
         """Fetch foreground window process name and sanitized window title."""
@@ -184,31 +199,9 @@ class SensoryEngine:
                         pass
                     self._last_browser_title = raw_title
 
-            # Check privacy ignored apps
-            if proc_name.lower() in self.config.privacy.ignored_apps:
-                return proc_name, "[Ignored Application]"
-
-            raw_lower = (raw_title or "").lower()
-
-            # Check privacy ignored titles/websites (completely dropped from tracking)
-            for ignored in getattr(self.config.privacy, "ignored_titles", []):
-                if ignored.lower() in raw_lower:
-                    return proc_name, "[Ignored Application]"
-
-            # Check custom title masks / alias substitutions (e.g. repack/torrent sites -> "Doing Something Strange")
-            custom_masks = getattr(self.config.privacy, "custom_title_masks", {})
-            for pattern, alias in custom_masks.items():
-                if pattern.lower() in raw_lower:
-                    return proc_name, alias
-
-            # Check standard title masking
-            masked_title = raw_title or "Untitled Window"
-            for mask_word in self.config.privacy.mask_titles:
-                if mask_word.lower() in masked_title.lower():
-                    masked_title = f"[Protected {mask_word} Content]"
-                    break
-
-            return proc_name, masked_title
+            from core.privacy import sanitize_title
+            masked_title = sanitize_title(proc_name, raw_title, self.config.privacy)
+            return proc_name, masked_title if masked_title is not None else "[Ignored Application]"
 
         except Exception as e:
             return "System", f"Unknown ({e})"
@@ -243,7 +236,7 @@ class SensoryEngine:
             else:
                 print(f"[SensoryEngine] System sleep/gap detected: {elapsed_sec}s. Attributing to AFK.")
 
-            self.storage.record_activity("AFK", sleep_label, elapsed_sec, is_afk=True, force_flush=True)
+            self.storage.record_activity("System", "Unobserved / Offline Gap", elapsed_sec, is_afk=False, force_flush=True)
             self.guardian.check_and_nudge("AFK", "System Sleep", elapsed_sec, is_afk=True)
             return
 
@@ -271,8 +264,6 @@ class SensoryEngine:
             p_proc = proc_name.lower()
             if a_proc == p_proc or (a_proc.endswith(".exe") and a_proc[:-4] == p_proc):
                 is_foreground_audio = True
-            elif is_media and any(b in p_proc for b in ("chrome", "firefox", "edge", "brave", "opera", "vlc", "potplayer", "mpv")):
-                is_foreground_audio = True
 
         if is_meeting:
             effective_idle_threshold = getattr(
@@ -283,8 +274,6 @@ class SensoryEngine:
                 self.config.tracker.idle_threshold_seconds,
                 getattr(self.config.tracker, "audio_idle_threshold_seconds", 1800),
             )
-        elif is_media:
-            effective_idle_threshold = max(self.config.tracker.idle_threshold_seconds, 1200)  # 20 min for videos
         else:
             effective_idle_threshold = self.config.tracker.idle_threshold_seconds
 
@@ -318,6 +307,10 @@ class SensoryEngine:
         # 3. Active Foreground Window Sampling
         # If app is in ignored list, do not log specific details
         if title == "[Ignored Application]":
+            self.storage.record_excluded(elapsed_sec)
+            self.current_window_process = "Excluded"
+            self.current_window_title = "Excluded activity"
+            self._broadcast_tick("Excluded", "Excluded activity", elapsed_sec, is_afk=False)
             return
 
         self.storage.record_activity(proc_name, title, elapsed_sec, is_afk=False)
@@ -372,7 +365,7 @@ class SensoryEngine:
                         except Exception as ex:
                             print(f"[SensoryEngine] Day change callback dispatch error: {ex}")
 
-                if not self._paused:
+                if not self._paused and not self._suspended:
                     self.tick()
 
             except Exception as e:
@@ -384,6 +377,7 @@ class SensoryEngine:
             if self._running:
                 return
             self._running = True
+            self._power_monitor.start()
             self._paused = False
             self.last_tick_monotonic = time.monotonic()
             self.last_tick_time = self.last_tick_monotonic
@@ -419,4 +413,5 @@ class SensoryEngine:
             self._running = False
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=3.0)
+        self._power_monitor.stop()
         self.storage.flush()

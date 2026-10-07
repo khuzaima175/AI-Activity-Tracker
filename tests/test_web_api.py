@@ -38,7 +38,7 @@ class TestWebApi(unittest.TestCase):
         self.storage.record_activity("chrome.exe", "FastAPI Documentation - Google Search", 60, force_flush=True)
 
         self.app = create_app(self.config)
-        self.client = TestClient(self.app)
+        self.client = TestClient(self.app,base_url='http://127.0.0.1')
 
     def tearDown(self):
         self.test_dir.cleanup()

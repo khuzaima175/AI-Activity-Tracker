@@ -120,4 +120,12 @@
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
-
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-0:#f7f8fa;--bg-1:#ffffff;--bg-2:#f0f2f6;--bg-3:#e5e9f0;
+  --text-1:#17212f;--text-2:#3f4c60;--text-3:#59687e;
+  --border-1:rgba(23,33,47,.15);--border-2:rgba(23,33,47,.24);
+  --danger:#b42318;--ok:#147d56;
+  --card-shadow:0 2px 8px rgba(23,33,47,.04);
+}
+[data-theme="dark"] { color-scheme: dark; }

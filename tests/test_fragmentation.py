@@ -13,8 +13,8 @@ class TestAttentionFragmentation(unittest.TestCase):
         res = compute_fragmentation_metrics([], 0)
         self.assertEqual(res["total_switches"], 0)
         self.assertEqual(res["switches_per_10m"], 0.0)
-        self.assertEqual(res["level"], "Deep Flow State 🌊")
-        self.assertEqual(res["flow_state_pct"], 100.0)
+        self.assertEqual(res["level"], "Insufficient data")
+        self.assertEqual(res["flow_state_pct"], 0.0)
         self.assertEqual(res["longest_flow_session"]["duration_seconds"], 0)
 
     def test_pure_flow_session(self):

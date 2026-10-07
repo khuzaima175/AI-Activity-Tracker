@@ -9,7 +9,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from core.config import AppConfig, load_config
-from web.routers import audit, status, stream, timeline
+from web.routers import audit, status, stream, timeline, sessions, preferences
+from web.security import install_security
 from web.services.broadcast_hub import get_broadcast_hub
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -39,7 +40,7 @@ def create_app(config: AppConfig = None) -> FastAPI:
     origins = getattr(config.web, "cors_origins", ["http://127.0.0.1:8420", "http://localhost:8420"])
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=origins if origins else ["*"],
+        allow_origins=origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -50,6 +51,9 @@ def create_app(config: AppConfig = None) -> FastAPI:
     app.include_router(timeline.router)
     app.include_router(stream.router)
     app.include_router(audit.router)
+    app.include_router(sessions.router)
+    app.include_router(preferences.router)
+    install_security(app, config)
 
     # Mount Static Assets & HTML Root
     if STATIC_DIR.exists():

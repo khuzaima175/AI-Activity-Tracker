@@ -1,6 +1,8 @@
 """Unit tests for Tier 1 Sensory Engine."""
 
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 from core.config import load_config
 from core.storage import ActivityStorage
@@ -8,6 +10,24 @@ from core.sensory_engine import SensoryEngine, get_idle_time_seconds
 
 
 class TestSensoryEngine(unittest.TestCase):
+    def setUp(self):
+        # Every sensory test uses isolated storage, never the running tracker.
+        self.test_dir = tempfile.TemporaryDirectory()
+        original = load_config
+        def isolated_config():
+            config = original()
+            base = Path(self.test_dir.name)
+            config.storage.temp_file_path = base / "today.json"
+            config.storage.archive_folder = base / "archive"
+            config.storage.reports_folder = base / "reports"
+            config.guardian.enabled = False
+            return config
+        self.config_patch = patch(__name__ + ".load_config", side_effect=isolated_config)
+        self.config_patch.start()
+
+    def tearDown(self):
+        self.config_patch.stop()
+        self.test_dir.cleanup()
     def test_get_idle_time_seconds(self):
         idle = get_idle_time_seconds()
         self.assertIsInstance(idle, float)
@@ -148,8 +168,8 @@ class TestSensoryEngine(unittest.TestCase):
         storage = ActivityStorage(config.storage)
         engine = SensoryEngine(config, storage)
 
-        self.assertTrue(engine.is_meeting_active("zoom.exe", "Weekly Sync"))
-        self.assertTrue(engine.is_meeting_active("teams.exe", "General Channel"))
+        self.assertFalse(engine.is_meeting_active("zoom.exe", "Weekly Sync"))
+        self.assertFalse(engine.is_meeting_active("teams.exe", "General Channel"))
         self.assertTrue(engine.is_meeting_active("chrome.exe", "Google Meet: Sprint Retro"))
         self.assertTrue(engine.is_meeting_active("chrome.exe", "Team Huddle"))
         self.assertFalse(engine.is_meeting_active("notepad.exe", "Meeting Notes.txt"))
@@ -166,7 +186,7 @@ class TestSensoryEngine(unittest.TestCase):
 
         with patch("core.sensory_engine.get_idle_time_seconds", return_value=600.0), \
              patch("core.sensory_engine.check_active_audio_playback", return_value=(False, None)), \
-             patch.object(engine, "get_active_window_info", return_value=("zoom.exe", "Company All-Hands")), \
+             patch.object(engine, "get_active_window_info", return_value=("zoom.exe", "Meeting: Company All-Hands")), \
              patch.object(storage, "record_activity") as mock_record:
 
             engine.last_tick_time = 1000.0

@@ -1,260 +1,84 @@
-# AI Activity Tracker (Silent Daily Auditor)
+# AI Activity Tracker
 
-A lightweight, privacy-first Windows activity tracker that runs quietly in the background, logs your workflow locally, and uses Google Gemini to generate a clean daily focus summary delivered to your inbox.
+A Windows foreground-activity tracker with a local dashboard, computer-session history, and optional Gemini reports. It samples window titles and idle state; it does not record screens or keystrokes.
 
-No screen recording. No keylogging. No telemetry. It polls active window titles and idle state via native Windows APIs, stores everything locally, and runs a single LLM summary at the end of the day.
+Updated **2026-10-07**. See [implementation notes](IMPLEMENTATION_NOTES.md) for shipped behavior, [architecture](ARCHITECTURE.md) for internals, and [roadmap](ROADMAP.md) for remaining features.
 
-<p align="center">
-  <img src="assets/AI Activity.png" alt="Silent Daily Auditor Web Dashboard" width="100%" />
-</p>
+## Dashboard
 
----
+- A live **Current session** clock shows observed computer-use span, start time, and active percentage. It continues while you review earlier dates and pauses when tracker updates stop.
+- The **Sessions** tab lists saved sessions across dates, with active/away/gaming details, top app, and timeline links. Recorded sleep and confirmed shutdown/sign-out end a session; closing the dashboard does not.
+- **Active Time** includes gaming. Work intent is separate; longest focus defaults to work with an Any focus option. The gauge and coaching text use measured activity instead of sample scores or trends.
+- Ribbon tooltips, drag range selection, explicit time inputs, and visible category/app filters synchronize daily metrics, timeline, categories, and top apps.
+- Timeline corrections support undo and optional future rules. A tutorial can stay Media & Streaming while counting as work.
+- Whole-day work targets, targets for work blocks of at least 25 minutes, and gaming caps support presets, creation, editing, and removal.
+- Ctrl+K/Cmd+K opens navigation, filters, settings, and audit preview. Light/dark/system themes and three accents are available.
+- Responsive controls and the desktop timeline/top-app split keep the dashboard easy to scan.
 
-## Features
+## Setup
 
-### Passive, Low-Overhead Tracking
-- **Native Windows API polling**: Checks foreground window title and idle state every 5 seconds via `ctypes` (~0% CPU / battery overhead).
-- **Smart idle & retroactive AFK**: Reassigns the initial idle threshold to AFK once inactivity is confirmed to avoid inflating active work time.
-- **Audio playback awareness**: Inspects Windows CoreAudio (`pycaw`). Active audio (tutorials, videos, calls) extends the idle threshold to 30 minutes to prevent false AFK tags while watching content.
-- **Meeting detection**: Automatically extends idle thresholds during active calls in Zoom, Teams, Webex, Google Meet, or Slack Huddles.
-- **Sleep & shutdown tracking**: Accurately logs system sleep and power-offs without clock drift or Daylight Saving Time glitches. Gaps $\ge$ 5 minutes are cataloged as offline rest.
+Requires Windows and Python 3.10 or newer. The dashboard uses plain JavaScript and CSS with no frontend build step.
 
-### Privacy-First by Design
-- **100% local storage**: Raw logs stay in `data/temp_today.json`. Data is only processed on your machine.
-- **Application & URL exclusion**: Completely drop tracking for designated `.exe` files (`ignored_apps`) or browser domains (`ignored_titles`).
-- **Sensitive title masking**: Replaces banking, password manager, and private browsing titles with `[Protected Content]`.
-- **Custom aliases**: Map confidential project titles or internal URLs to custom names (`custom_title_masks`) before logs reach the AI prompt.
-
-### Daily Gemini Audits & Dispatch
-- **Structured daily breakdown**: Evaluates your day into a focus score (1–10), category allocation, chronological phase log, game journal, media/tutorials watched, code sessions, and next-day startup tasks.
-- **Multi-channel delivery**: Sends an HTML report via Resend, writes a local Markdown log to `daily_logs/`, and triggers native Windows toast notifications.
-- **Crash & power cut recovery**: If your machine shuts down before the scheduled audit time, un-audited logs are automatically summarized on next boot.
-- **Focus Guardian**: Optional gentle desktop nudges when browsing distracting sites (e.g. YouTube, Reddit, Twitter) during work hours, with automatic whitelisting for programming channels and tutorials.
-
-### Web Dashboard & CLI
-- **Local web interface**: Fast local dashboard (`http://localhost:8420`) with a 24-hour activity ribbon, radial focus gauge, sparkline trends, and a virtualized timeline.
-- **Live updates**: Real-time event streaming via Server-Sent Events (SSE).
-- **Mobile-friendly**: Responsive layout accessible from your phone on the same local network.
-- **Terminal monitor**: Rich CLI status viewer (`--status`, `--status --watch`) with attention flow metrics and chronological history.
-
-> 📖 **Deep Technical Architecture**: For detailed algorithms, state diagrams, data structures, and edge-case handling, see [ARCHITECTURE.md](ARCHITECTURE.md).
-
----
-
-## Quick Start
-
-### 1. Clone & Install
-Requires Python 3.10+ on Windows.
-
-```bash
+```powershell
 git clone https://github.com/khuzaima175/AI-Activity-Tracker.git
 cd AI-Activity-Tracker
-pip install -r requirements.txt
-```
-
-### 2. Configure Environment Variables
-Copy `.env.example` to `.env`:
-
-```bash
-cp .env.example .env
-```
-
-Set your API keys in `.env`:
-
-```env
-# Gemini API Key (https://aistudio.google.com/)
-GEMINI_API_KEY=your_gemini_api_key_here
-
-# Resend API Key for email reports (https://resend.com)
-RESEND_API_KEY=your_resend_api_key_here
-
-# Recipient email address
-REPORT_EMAIL_TO=your_email@gmail.com
-```
-
-### 3. Start the Tracker
-To launch both the tracker and the web dashboard:
-
-```bash
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
 python main.py --web
 ```
 
-Or start the background tracker only:
+Open `http://127.0.0.1:8420`. The web command starts tracking if an instance is not already running. Restart the process after updating Python/configuration and refresh browser tabs for updated assets.
 
-```bash
+Configure optional providers and delivery credentials in `.env`, using `.env.example` as the reference. Gemini uses `GEMINI_API_KEY` or the supported Google key; email uses `RESEND_API_KEY` and `REPORT_EMAIL_TO`. Discord, Telegram, and Supabase credentials also load from environment variables. Configure model identifiers supported by your provider account in `config.json`.
+
+```powershell
 python main.py --daemon
+python main.py --tray
+python main.py --status
+python main.py --status --watch
+python main.py --yesterday
+python main.py --status --hours 3
 ```
 
----
+`--audit-now` directly runs an audit; `--test-delivery` sends test notifications. These can contact configured services. The dashboard preview flow is separate.
 
-## Configuration & Privacy Controls
+## Configuration and storage
 
-All tracker settings and privacy rules live in `config.json`:
+Public settings live in `config.json`. Machine-specific privacy rules live in ignored `data/privacy.json`, merged over public privacy settings. For example:
 
 ```json
 {
-  "tracker": {
-    "tick_interval_seconds": 5,
-    "idle_threshold_seconds": 180,
-    "audio_idle_threshold_seconds": 1800,
-    "meeting_idle_threshold_seconds": 1800,
-    "meeting_processes": ["zoom.exe", "teams.exe", "webex.exe", "slack.exe"],
-    "meeting_keywords": ["zoom meeting", "google meet", "microsoft teams", "webex", "huddle"]
-  },
-  "privacy": {
-    "ignored_apps": [
-      "1Password.exe",
-      "Bitwarden.exe",
-      "LockApp.exe",
-      "explorer.exe",
-      "Taskmgr.exe"
-    ],
-    "ignored_titles": [
-      "secret-domain.com",
-      "internal-dashboard"
-    ],
-    "mask_titles": [
-      "Bank",
-      "PayPal",
-      "Incognito",
-      "Private Browsing"
-    ],
-    "custom_title_masks": {
-      "internal-repo": "Project Alpha Development",
-      "client-portal": "Client Work"
-    }
-  },
-  "schedule": {
-    "auto_report_time": "21:00",
-    "auto_audit_yesterday_on_startup": true
-  }
+  "ignored_titles": ["private.example"],
+  "custom_title_masks": {"confidential-project": "Private project"}
 }
 ```
 
-### Privacy Options Explained
-- **`ignored_apps`**: Completely drops listed executables. Zero seconds logged, zero entries recorded, zero data sent to Gemini.
-- **`ignored_titles`**: Completely ignores browser tabs or windows matching these strings.
-- **`mask_titles`**: Scrubs sensitive terms and replaces them with `[Protected <Term> Content]`. Keeps the time duration tracked while protecting account numbers and credentials.
-- **`custom_title_masks`**: Maps specific keywords or domains to custom labels (e.g. replacing internal client URLs with a generic project label).
+Capture/recovery use `data/temp_today.json`; archives use `data/archive/`. SQLite at `data/history.sqlite3` mirrors history and stores corrections, rules, goals, and power events. This is a staged migration, not SQLite-only capture. Back up JSON, SQLite, and private settings together while tracking is stopped. Local reports use `daily_logs/`.
 
----
+The default logical day starts at 04:00. Sessions can cross midnight and that cutoff without splitting. New intervals have UTC endpoints; legacy minute-only logs have approximate boundaries.
 
-## CLI & Usage
+## Privacy and reports
 
-### Common Commands
+Exclusions remove app/title identity while recording anonymous continuity. Aliases run before protected whole-word masks, which inspect both original titles and aliases. Historic audit inputs are remasked before sending.
 
-| Command | Description |
-| :--- | :--- |
-| `python main.py --web` | Starts background tracking and launches the local web dashboard (`http://localhost:8420`). |
-| `python main.py --status` | Prints today's tracked metrics and timeline to the terminal. |
-| `python main.py --status --watch` | Live terminal monitor that auto-refreshes every 5 seconds. |
-| `python main.py --status --yesterday` | Inspects yesterday's activity metrics. |
-| `python main.py --status --hours 4` | Filters timeline to the last 4 hours (handles midnight rollovers). |
-| `python main.py --audit-now` | Forces an immediate Gemini summary and sends the email report. |
-| `python main.py --test-delivery` | Tests email and desktop toast notification channels. |
-| `python main.py --tray` | Runs the tracker with a Windows system tray icon. |
-| `python main.py --daemon` | Runs the tracker as a headless background process. |
+Dashboard **Audit now** previews the masked prompt, provider, and destinations. The single-use preview expires after three minutes; generation uses exactly that snapshot. Scheduled and CLI audits follow separate configured workflows. Optional Gemini, delivery, and Supabase synchronization send data externally when enabled. Local JSON and SQLite are not application-encrypted.
 
-### Helper Scripts
-The repository includes convenience scripts for common Windows tasks:
-- `start_web.bat` / `start_tracker.bat`: One-click startup scripts.
-- `status.bat`: Opens the live terminal monitor.
-- `audit_now.bat`: Runs an immediate audit.
-- `stop_tracker.bat`: Gracefully stops the running daemon.
-- `setup_autostart.py`: Sets up a silent startup shortcut in Windows `shell:startup`.
-- `create_desktop_shortcuts.py`: Generates desktop shortcuts for Dashboard, Status, and Audit.
+Secrets, private rules, databases, generated activity reports, and test profiles are Git ignored. See the [targeted security review](SECURITY_REVIEW.md) for audit scope and limitations.
 
----
+## Phone and LAN access
 
-## Web Dashboard
+1. Set `web.host` to `0.0.0.0` and set a random `TRACKER_WEB_TOKEN` of at least 24 characters in `.env`.
+2. Configure the required LAN origin in `web.cors_origins`, restart, and allow the port through your firewall for the intended network.
+3. Open `http://<PC_IP>:8420/pair` on the phone and enter the token. Pairing creates an HttpOnly, SameSite=Strict cookie for private APIs/SSE, valid for 12 hours.
 
-The local web interface is built with vanilla HTML, CSS, and modern ES6 JavaScript (served via FastAPI). It requires no build step or node runtime.
+Default access remains loopback. HTTP does not encrypt data or pairing credentials: use a trusted LAN or configure HTTPS for untrusted networks. Never put tokens in URLs. Changing the token invalidates paired sessions. LAN access does not provide PWA installation or track phone activity.
 
-- **URL**: `http://localhost:8420`
-- **Mobile Access**: Open `http://<YOUR_PC_LOCAL_IP>:8420` from any device on your local Wi-Fi.
+## Verification and limits
 
-<p align="center">
-  <img src="assets/dashboard_timeline.png" alt="Silent Daily Auditor Virtualized Timeline" width="100%" />
-</p>
-
-### Dashboard Features
-- **24-Hour Activity Ribbon**: Visual timeline of your entire day showing active work, gaming, breaks, and sleep gaps.
-- **Radial Focus Gauge**: Real-time focus score paired with context-switch velocity (transitions / 10 min).
-- **Virtualized Timeline**: Efficient chronological event log with density options (Comfortable vs Compact) and search/category filters.
-- **Cloud Sync (Optional)**: Can sync distilled macro-sessions to Supabase Postgres when configured in `config.json`.
-
----
-
-## Terminal Status Preview (`--status`)
-
-```text
-====================================================================
-📊 SILENT AUDITOR — REAL-TIME FOCUS STATUS (2026-09-13)
-====================================================================
-🕒 Total Span: 5h 54m   │  💻 Active: 5h 34m (94%)   │  ☕ AFK: 20m (6%)
-
---------------------------------------------------------------------
-⚡ ATTENTION FLOW & COGNITIVE STABILITY:
---------------------------------------------------------------------
-  • Cognitive State:     Deep Flow State (10.0 switches / 10m active)
-  • Context Transitions: 336 total switches (171 app switches, 165 tab glances)
-  • Flow Distribution:   66.1% Deep Flow │ 30.0% Balanced │ 3.9% High Switching
-  • Longest Flow Block:  55m in chrome (Home - NetMirror)
-  • Unified Dev Sprint:  48m continuous engineering session [12:21 AM - 01:09 AM]
-
---------------------------------------------------------------------
-📈 REAL-TIME TIME ALLOCATION:
---------------------------------------------------------------------
-  [██████░░░░░░░░░░] 35.2%  Gaming                  (2h 5m)
-  [████░░░░░░░░░░░░] 27.9%  Media & Streaming       (1h 38m)
-  [████░░░░░░░░░░░░] 22.1%  Code & Engineering      (1h 18m)
-  [█░░░░░░░░░░░░░░░]  7.2%  Browsing & Research     (25m)
-  [█░░░░░░░░░░░░░░░]  5.7%  Offline / Rest          (20m)
-  [░░░░░░░░░░░░░░░░]  1.0%  Other / Apps            (3m)
-  [░░░░░░░░░░░░░░░░]  1.0%  Utilities & Downloads   (3m)
-
---------------------------------------------------------------------
-📱 TOP APPLICATIONS & NOTABLE SESSIONS:
---------------------------------------------------------------------
-  • factorio (2h 2m total)
-      └─ 2h 2m: Factorio: Space Age 2.0.7
-
-  • chrome (1h 45m total)
-      ├─  57m: Home - NetMirror
-      ├─   7m: Video Title | YouTube
-      ├─   5m: YouTube
-      └─  + 53 quick glance tabs (< 1m each, 25m total)
-
-  • Antigravity IDE (1h 17m total)
-      ├─  11m: AI activity Tracker - FEATURE_EXPLAINER.md
-      ├─  10m: AI activity Tracker - sensory_engine.py
-      └─  + 18 quick glance tabs (< 1m each, 18m total)
-
---------------------------------------------------------------------
-🕒 CHRONOLOGICAL TIMELINE:
---------------------------------------------------------------------
-  ─── ☀️ Morning Session (06:00 AM - 12:00 PM) ───
-  [11:41 AM - 11:42 AM] ( 45s)  💻  Antigravity IDE: AI activity Tracker - distillation.py
-  [11:42 AM - 11:42 AM] ( 40s)  💻  Antigravity IDE: AI activity Tracker - test_fragmentation.py
-  [11:44 AM - 11:45 AM] ( 55s)  📺  chrome: Coke Studio Season 8 | YouTube
-  [11:48 AM - 11:49 AM] (  3m)  ☕  Away From Desk / Rest Break
-  [11:52 AM - 12:01 PM] (  8m)  💻  Antigravity IDE: AI activity Tracker - core/
-  [12:17 PM - 12:18 PM] (  1m)  🔒  chrome: [Protected Bank Content]
-====================================================================
-```
-
----
-
-## Running Tests
-
-Run the full offline test suite:
-
-```bash
+```powershell
 python -m unittest discover -s tests -p "test_*.py"
 ```
 
----
+Latest validation: 93 Python tests, JavaScript syntax checks, and synthetic desktop/mobile interaction checks passed. Power-event mapping and the passive listener lifecycle were tested without sleeping/shutting down the active PC. No real audit was sent during validation.
 
-## License
-
-MIT License. Free for personal and commercial use.
+Sessions measure observed use, not uptime, screen-on time, or physical sitting. Audio and call-title heuristics can still overcount presence. Trends, heatmaps, a full rule editor, goal alerts, intent sessions, PWA, and local models remain in the roadmap.

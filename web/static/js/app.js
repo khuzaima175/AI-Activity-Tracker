@@ -12,8 +12,39 @@ import { initDayRibbon } from './components/day_ribbon.js';
 import { initTimelineStream } from './components/timeline_stream.js';
 import { initAuditViewer } from './components/audit_viewer.js';
 import { initSettingsViewer } from './components/settings_viewer.js';
+import { initSessionsViewer } from './components/computer_sessions.js';
+import { initGoalsViewer } from './components/daily_goals.js';
+import { initAppearance } from './components/appearance.js';
+import { initCommandPalette } from './components/command_palette.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
+  initAppearance();
+  initCommandPalette();
+  let scopeKey = '', scopeRequest = 0, scopeTimer;
+  function refreshScope() {
+    const state = store.getState();
+    const scope = {start:state.activeTimeRange?.start, end:state.activeTimeRange?.end,
+      category:state.activeCategoryFilter, app:state.activeAppFilter};
+    const request = ++scopeRequest;
+    if (!Object.values(scope).some(Boolean)) {
+      store.setState({scopedStatusData:null,scopedTimelineData:null,isScopeLoading:false});
+      return;
+    }
+    store.setState({isScopeLoading:true});
+    Promise.all([fetchStatus(state.selectedDate,scope),fetchTimeline(state.selectedDate,scope)])
+      .then(([status,timeline]) => {
+        if (request === scopeRequest) store.setState({scopedStatusData:status,scopedTimelineData:timeline,isScopeLoading:false});
+      }).catch(() => { if (request === scopeRequest) {store.setState({isScopeLoading:false});store.showToast('Could not load the selected range','warn');} });
+  }
+  store.subscribe(state => {
+    const key = JSON.stringify([state.selectedDate,state.activeTimeRange,state.activeCategoryFilter,state.activeAppFilter,state.dataRevision]);
+    if (key !== scopeKey) {
+      scopeKey = key;
+      ++scopeRequest; // invalidate requests immediately, before the debounce
+      clearTimeout(scopeTimer);
+      scopeTimer = setTimeout(refreshScope,150);
+    }
+  });
   // 1. Inlining SVG sprite into #svgSpriteContainer for zero-flicker icon rendering
   try {
     const spriteResp = await fetch('/static/icons.svg');
@@ -45,9 +76,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   );
 
   initDayRibbon(document.getElementById('dayRibbonRoot'));
+  initSessionsViewer(document.getElementById('currentSessionRoot'),document.getElementById('sessionsPageRoot'));
+  initGoalsViewer(document.getElementById('goalsRoot'));
   initTimelineStream(document.getElementById('timelineRoot'));
   initAuditViewer(document.getElementById('drawerRoot'));
   initSettingsViewer(document.getElementById('settingsDrawerRoot'));
+  store.subscribe(state=>{
+    const sessions=state.activeNavRoute==='sessions';
+    document.documentElement.dataset.view=sessions?'sessions':'dashboard';
+    document.getElementById('dashboardSections').hidden=sessions;
+    document.getElementById('sessionsPageRoot').hidden=!sessions;
+    document.getElementById('kpiCardsRoot').hidden=sessions;
+  });
 
   // 3. Initial Data Loading (Parallelized)
   try {
@@ -61,6 +101,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     store.setState({
       availableDates: dates,
       statusData: status,
+      liveStatusData: status,
       timelineData: timeline,
       auditReport: audit,
     });
@@ -91,6 +132,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!payload) return;
 
       const { selectedDate } = store.getState();
+      if(payload.status)store.setState({liveStatusData:payload.status});
 
       if (payload.type === 'init' && payload.status) {
         if (selectedDate === 'today') {
@@ -117,6 +159,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (current) {
               if (latestPayload.status) {
                 store.setState({ statusData: latestPayload.status });
+                if (store.getState().activeTimeRange || store.getState().activeCategoryFilter || store.getState().activeAppFilter) refreshScope();
               } else {
                 const updated = { ...current };
                 const proc = latestPayload.process || 'System';
@@ -138,7 +181,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             // Periodically refresh timeline on today's view (every ~15 ticks)
-            if (store.getState().selectedDate === 'today' && Math.random() < 0.1) {
+            if (store.getState().selectedDate === 'today') {
               fetchTimeline('today')
                 .then((tl) => {
                   if (tl) store.setState({ timelineData: tl });

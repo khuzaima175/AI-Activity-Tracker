@@ -4,7 +4,8 @@
  */
 
 const isLocalHost = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
-export const TRANSPORT_MODE = isLocalHost ? 'local' : 'cloud';
+// A LAN hostname still serves the local API. Cloud mode must be explicit.
+export const TRANSPORT_MODE = document.documentElement.dataset.transport || 'local';
 
 const API_BASE = '';
 
@@ -12,8 +13,10 @@ const API_BASE = '';
  * Local Transport Implementation.
  */
 class LocalTransport {
-  async fetchStatus(dateStr = 'today') {
-    const param = dateStr && dateStr !== 'today' ? `?date=${encodeURIComponent(dateStr)}` : '';
+  async fetchStatus(dateStr = 'today', scope = {}) {
+    const params = new URLSearchParams(Object.entries(scope).filter(([,v]) => v != null));
+    if (dateStr && dateStr !== 'today') params.set('date', dateStr);
+    const param = params.size ? `?${params}` : '';
     const res = await fetch(`${API_BASE}/api/v1/status${param}`);
     if (!res.ok) throw new Error(`Status fetch failed: ${res.status}`);
     return await res.json();
@@ -25,9 +28,10 @@ class LocalTransport {
     return await res.json();
   }
 
-  async fetchTimeline(dateStr = 'today') {
+  async fetchTimeline(dateStr = 'today', scope = {}) {
     const endpoint = dateStr === 'today' ? '/api/v1/timeline/today' : `/api/v1/timeline/${dateStr}`;
-    const res = await fetch(`${API_BASE}${endpoint}`);
+    const params = new URLSearchParams(Object.entries(scope).filter(([,v]) => v != null));
+    const res = await fetch(`${API_BASE}${endpoint}${params.size ? `?${params}` : ''}`);
     if (!res.ok) throw new Error(`Timeline fetch failed: ${res.status}`);
     return await res.json();
   }
@@ -39,10 +43,11 @@ class LocalTransport {
     return await res.json();
   }
 
-  async triggerManualAudit() {
+  async triggerManualAudit(previewId) {
     const res = await fetch(`${API_BASE}/api/v1/audit/trigger`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({preview_id:previewId}),
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
@@ -98,24 +103,7 @@ class LocalTransport {
  */
 class CloudTransport {
   async fetchStatus() {
-    // In cloud mode, fetch from distilled snapshot
-    return {
-      total_formatted: '7h 12m',
-      active_work_formatted: '5h 45m',
-      work_percentage: 80,
-      afk_formatted: '1h 27m',
-      afk_percentage: 20,
-      gaming_formatted: '0m',
-      categories: [],
-      top_apps: [],
-      cognitive_flow: {
-        switches_per_10m: 11.4,
-        level: 'Balanced Focus',
-        flow_state_pct: 65,
-        balanced_pct: 25,
-        thrashing_pct: 10,
-      },
-    };
+    throw new Error('Cloud dashboard transport is not configured. Connect to your local tracker.');
   }
 
   async fetchAvailableDates() {
@@ -143,9 +131,9 @@ class CloudTransport {
 // Active transport instance
 const activeTransport = TRANSPORT_MODE === 'local' ? new LocalTransport() : new CloudTransport();
 
-export const fetchStatus = (d = 'today') => activeTransport.fetchStatus(d);
+export const fetchStatus = (d = 'today', scope = {}) => activeTransport.fetchStatus(d, scope);
 export const fetchAvailableDates = () => activeTransport.fetchAvailableDates();
-export const fetchTimeline = (d) => activeTransport.fetchTimeline(d);
+export const fetchTimeline = (d, scope = {}) => activeTransport.fetchTimeline(d, scope);
 export const fetchAuditReport = (d) => activeTransport.fetchAuditReport(d);
-export const triggerManualAudit = () => activeTransport.triggerManualAudit();
+export const triggerManualAudit = previewId => activeTransport.triggerManualAudit(previewId);
 export const subscribeSSE = (onMsg, onStat) => activeTransport.subscribeSSE(onMsg, onStat);

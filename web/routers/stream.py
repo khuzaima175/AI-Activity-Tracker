@@ -36,11 +36,20 @@ async def sse_event_generator(request: Request) -> AsyncGenerator[str, None]:
             try:
                 # Wait up to 15s for a broadcast tick
                 payload = await asyncio.wait_for(client_queue.get(), timeout=15.0)
+                if payload.get("type") == "tick":
+                    status = await asyncio.to_thread(timeline_service.get_status_payload,
+                        active_window_info=payload)
+                    payload = {**payload, "status": status.model_dump(),
+                               "current_session": status.current_session}
                 msg_json = json.dumps(payload, ensure_ascii=False)
                 yield f"data: {msg_json}\n\n"
             except asyncio.TimeoutError:
                 # Send periodic heartbeat to keep HTTP connection alive
                 yield ": keepalive\n\n"
+                # Refresh freshness even if capture stopped; a connected web
+                # server must not leave an old session labeled current forever.
+                status = await asyncio.to_thread(timeline_service.get_status_payload)
+                yield f"data: {json.dumps({'type':'init','status':status.model_dump()},ensure_ascii=False)}\n\n"
 
     except (asyncio.CancelledError, GeneratorExit):
         pass

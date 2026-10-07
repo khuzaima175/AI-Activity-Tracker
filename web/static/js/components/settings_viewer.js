@@ -3,7 +3,8 @@
  * Provides controls for tracking thresholds, privacy scrubbing, and data exports.
  */
 
-import { store, renderIcon } from '../state.js';
+import { store, renderIcon, escapeHtml } from '../state.js';
+import { applyAppearance } from './appearance.js';
 
 export function initSettingsViewer(containerEl) {
   if (!containerEl) return;
@@ -21,6 +22,7 @@ export function initSettingsViewer(containerEl) {
 
   function render(state) {
     const { isSettingsOpen, statusData, timelineData, selectedDate } = state;
+    const settings = statusData?.settings || {};
     const activeClass = isSettingsOpen ? 'active' : '';
 
     containerEl.innerHTML = `
@@ -36,6 +38,11 @@ export function initSettingsViewer(containerEl) {
         </div>
 
         <div class="settings-body">
+          <div class="settings-section-card"><div class="settings-section-title">Appearance &amp; navigation</div>
+            <div class="settings-row"><label for="themePreference">Theme</label><select id="themePreference"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select></div>
+            <div class="settings-row"><label for="accentPreference">Accent</label><select id="accentPreference"><option value="violet">Violet</option><option value="blue">Blue</option><option value="teal">Teal</option></select></div>
+            <div class="settings-row"><span>Command palette</span><span>Ctrl+K / Cmd+K</span></div>
+          </div>
           <!-- Section 1: Sensory Engine -->
           <div class="settings-section-card">
             <div class="settings-section-title">
@@ -44,19 +51,19 @@ export function initSettingsViewer(containerEl) {
             </div>
             <div class="settings-row">
               <span class="settings-label">Sampling Resolution</span>
-              <span class="settings-value">5.0 seconds</span>
+              <span class="settings-value">${settings.tick_seconds ?? '—'} seconds</span>
             </div>
             <div class="settings-row">
               <span class="settings-label">AFK Screen Break Threshold</span>
-              <span class="settings-value">180s (3m) &bull; Meeting: 1800s (30m)</span>
+              <span class="settings-value">${settings.idle_seconds ?? '—'}s &bull; Call: ${settings.meeting_idle_seconds ?? '—'}s</span>
             </div>
             <div class="settings-row">
               <span class="settings-label">Biological Day Cycle</span>
-              <span class="settings-value">04:00 AM &rarr; 04:00 AM</span>
+              <span class="settings-value">${String(settings.cutoff_hour ?? 4).padStart(2,'0')}:00 → next day</span>
             </div>
             <div class="settings-row">
-              <span class="settings-label">Background CPU Overhead</span>
-              <span class="settings-value" style="color: var(--ok);">&lt; 0.1% CPU</span>
+              <span class="settings-label">Session split threshold</span>
+              <span class="settings-value">${settings.session_gap_minutes ?? '—'} minutes offline</span>
             </div>
           </div>
 
@@ -68,15 +75,15 @@ export function initSettingsViewer(containerEl) {
             </div>
             <div class="settings-row">
               <span class="settings-label">Sensitive Data Scrubbing</span>
-              <span class="settings-value" style="color: var(--ok);">Active &bull; Client-Side</span>
+              <span class="settings-value">Server-side capture masking</span>
             </div>
             <div class="settings-row">
               <span class="settings-label">Private Browser Isolation</span>
-              <span class="settings-value">Titles masked as [Private]</span>
+              <span class="settings-value">Configured title rules</span>
             </div>
             <div class="settings-row">
               <span class="settings-label">Data Ownership</span>
-              <span class="settings-value">100% Local Machine</span>
+              <span class="settings-value">Local logs · Cloud sync ${settings.cloud_sync ? 'enabled' : 'disabled'} · Gemini audits when requested/scheduled</span>
             </div>
           </div>
 
@@ -110,20 +117,24 @@ export function initSettingsViewer(containerEl) {
             </div>
             <div class="settings-row">
               <span class="settings-label">LLM Reasoning Engine</span>
-              <span class="settings-value">Gemini 3.5 Flash Lite</span>
+              <span class="settings-value">${escapeHtml(settings.ai_model || 'Not loaded')}</span>
             </div>
             <div class="settings-row">
               <span class="settings-label">Automated Audit Schedule</span>
-              <span class="settings-value">Nightly @ 04:00 AM (Rollover)</span>
+              <span class="settings-value">${escapeHtml(settings.audit_schedule || 'Not loaded')} · tracker local time</span>
             </div>
             <div class="settings-row">
               <span class="settings-label">Dispatch Channels</span>
-              <span class="settings-value">Email &bull; Windows Toast</span>
+              <span class="settings-value">${escapeHtml(settings.delivery_mode || 'Not loaded')} mode · toast ${settings.toast_enabled?'enabled':'disabled'}</span>
             </div>
           </div>
         </div>
       </aside>
     `;
+    const theme=containerEl.querySelector('#themePreference'),accent=containerEl.querySelector('#accentPreference');
+    theme.value=localStorage.getItem('agy_theme') || 'system';accent.value=localStorage.getItem('agy_accent') || 'violet';
+    theme.onchange=()=>{localStorage.setItem('agy_theme',theme.value);applyAppearance();};
+    accent.onchange=()=>{localStorage.setItem('agy_accent',accent.value);applyAppearance();};
 
     // Event Bindings
     const backdrop = containerEl.querySelector('#settingsBackdrop');

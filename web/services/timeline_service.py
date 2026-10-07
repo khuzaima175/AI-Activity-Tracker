@@ -9,6 +9,7 @@ from datetime import datetime, date, timedelta
 import json
 from pathlib import Path
 import re
+import threading
 from typing import Any, Dict, List, Optional
 
 from core.config import AppConfig, load_config
@@ -21,6 +22,9 @@ from core.distillation import (
 )
 from core.sensory_engine import _scrub_file_paths
 from core.storage import ActivityStorage, get_logical_date
+from core.sessions import compute_sessions, normalize_intervals
+from core.classification import categorize_activity as _categorize_activity
+from core.queries import scope_data
 from web.schemas.timeline import (
     ActiveWindowSchema,
     AuditResponseSchema,
@@ -66,27 +70,6 @@ def _clean_title(title: str, proc_name: str) -> str:
     return cleaned or title
 
 
-def _categorize_activity(proc_name: str, title: str) -> str:
-    """Classify app/window into high-level categories for executive split."""
-    p_lower = proc_name.lower()
-    t_lower = title.lower()
-
-    if p_lower in ("afk", "system") or "sleep" in t_lower or "away from keyboard" in t_lower:
-        return "Offline / Rest"
-    if any(k in p_lower for k in ("code", "antigravity", "cursor", "windsurf", "zed", "pycharm", "idea", "devenv", "terminal", "pwsh", "cmd", "bash", "sublime", "warp")):
-        return "Code & Engineering"
-    if any(k in p_lower for k in ("factorio", "steam", "epicgames", "minecraft", "cyberpunk", "valorant", "riot", "league")) or re.search(r"\b(?:game|factorio|mortal kombat|dodi repack|fitgirl repack|game repack|gameplay|speedrun)\b", t_lower):
-        return "Gaming"
-    if any(k in t_lower for k in ("youtube", "netflix", "prime video", "vlc", "spotify", "twitch", "disney", "movie", "series", "netmirror")):
-        return "Media & Streaming"
-    if any(k in p_lower for k in ("fdm", "utorrent", "torrent", "taskmgr", "settings", "applicationframehost", "explorer")):
-        return "Utilities & Downloads"
-    if any(k in p_lower for k in ("chrome", "firefox", "edge", "brave", "opera", "safari")):
-        return "Browsing & Research"
-
-    return "Other / Apps"
-
-
 def _get_badge(proc: str, title: str) -> str:
     if proc == "AFK":
         return "☕"
@@ -129,11 +112,28 @@ class TimelineService:
         self.temp_file = self.config.storage.temp_file_path
         self.archive_folder = self.config.storage.archive_folder
         self.reports_folder = self.config.storage.reports_folder
+        self.history = self.storage.history
+        self.audit_previews = {}
+        self._session_day_cache = {}
+        self._session_lock = threading.RLock()
+        for archive in self.archive_folder.glob("activity_*.json"):
+            if archive.name.endswith("_raw.json"):
+                continue
+            try:
+                with archive.open(encoding="utf-8") as handle:
+                    snapshot = json.load(handle)
+                if isinstance(snapshot, dict) and snapshot.get("date"):
+                    self.history.save_day(snapshot)
+            except (OSError, ValueError):
+                pass
 
         self._cached_today_data: Optional[Dict[str, Any]] = None
         self._last_mtime: int = 0
 
     def read_temp_today_resilient(self) -> Dict[str, Any]:
+        return self.history.apply(self._read_temp_today_resilient())
+
+    def _read_temp_today_resilient(self) -> Dict[str, Any]:
         """Read data/temp_today.json with Windows file locking resilience.
         
         If an atomic os.replace is in progress, catches PermissionError/JSONDecodeError
@@ -180,7 +180,7 @@ class TimelineService:
                 with open(archive_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, dict):
-                        return data
+                        return self.history.apply(data)
             except Exception:
                 pass
 
@@ -191,17 +191,19 @@ class TimelineService:
                 with open(raw_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, dict):
-                        return data
+                        return self.history.apply(data)
             except Exception:
                 pass
 
-        return None
+        snapshot = self.history.read_day(target_date)
+        return self.history.apply(snapshot) if snapshot else None
 
     def get_status_payload(
         self,
         active_window_info: Optional[Dict[str, Any]] = None,
         is_paused: bool = False,
         target_date: Optional[str] = None,
+        scope: Optional[Dict[str, Any]] = None,
     ) -> StatusResponseSchema:
         """Construct the high-level StatusResponseSchema from current active data or historical archive."""
         cutoff = getattr(self.config.schedule, "day_boundary_cutoff_hour", 4)
@@ -222,6 +224,8 @@ class TimelineService:
                 "timeline_blocks": [],
             }
 
+        full_data = data
+        data = scope_data(data, cutoff_hour=cutoff, **(scope or {}))
         total_sec = data.get("total_tracked_seconds", 0)
         afk_sec = data.get("afk_seconds", 0)
         work_sec = max(0, total_sec - afk_sec)
@@ -243,6 +247,18 @@ class TimelineService:
                 cat_totals[cat] = cat_totals.get(cat, 0) + dur
                 if cat == "Gaming" or is_game_activity(app, t):
                     gaming_sec += dur
+
+        # Per-interval corrections/rules override title heuristics. Aggregated
+        # title counters remain useful for top apps but cannot encode intent.
+        if timeline_blocks and any("category" in b for b in timeline_blocks):
+            cat_totals, gaming_sec = {}, 0
+            for block in timeline_blocks:
+                if block.get("process", "").lower() in ("afk", "system", "excluded"):
+                    continue
+                cat = block.get("category") or _categorize_activity(block.get("process", ""),block.get("title", ""))
+                duration = block.get("duration_seconds", 0)
+                cat_totals[cat] = cat_totals.get(cat, 0) + duration
+                gaming_sec += duration if cat == "Gaming" else 0
 
         if afk_sec > 0:
             cat_totals["Offline / Rest"] = cat_totals.get("Offline / Rest", 0) + afk_sec
@@ -305,19 +321,19 @@ class TimelineService:
 
         # 3. Cognitive Stability / Fragmentation
         frag_data = compute_fragmentation_metrics(timeline_blocks, work_sec) if (work_sec >= 30 and timeline_blocks) else {
-            "level": "Deep Flow State 🌊",
-            "badge": "🌊 Deep Flow",
+            "level": "Insufficient data",
+            "badge": "Insufficient data",
             "switches_per_10m": 0.0,
             "total_switches": 0,
             "app_switches": 0,
             "tab_switches": 0,
             "vibe_switches": 0,
-            "flow_state_pct": 100.0,
+            "flow_state_pct": 0.0,
             "balanced_pct": 0.0,
             "thrashing_pct": 0.0,
             "longest_flow_session": {"formatted": "0m", "process": "None", "title": "None", "duration_seconds": 0},
             "longest_dev_session": {"formatted": "0m", "start": "", "end": "", "duration_seconds": 0},
-            "description": "Steady focus.",
+            "description": "Not enough recorded activity to assess switching.",
         }
 
         l_sess = frag_data.get("longest_flow_session", {})
@@ -327,6 +343,26 @@ class TimelineService:
         if len(l_title) > 42:
             l_title = l_title[:39] + "..."
         l_detail = f"{l_dur} in {l_proc}" + (f" ({l_title})" if l_title and l_title != "None" else "")
+        if not l_sess.get("duration_seconds"):
+            l_detail = "No focus recorded"
+        work_runs = []
+        run = None
+        for block in timeline_blocks:
+            if block.get("is_work", _categorize_activity(block.get("process", ""), block.get("title", "")) == "Code & Engineering"):
+                contiguous = bool(run and run.get("end") == block.get("start"))
+                if run and run.get('end_utc') and block.get('start_utc'):
+                    contiguous = abs((datetime.fromisoformat(block['start_utc'])-datetime.fromisoformat(run['end_utc'])).total_seconds()) <= self.config.tracker.tick_interval_seconds
+                if contiguous and run["process"] == block.get("process") and run["title"] == block.get("title"):
+                    run["duration_seconds"] += block.get("duration_seconds", 0)
+                    run['end'] = block.get('end')
+                    run['end_utc'] = block.get('end_utc')
+                else:
+                    run = dict(block)
+                    work_runs.append(run)
+            else:
+                run = None
+        longest_work = max(work_runs, key=lambda b: b.get("duration_seconds", 0), default=None)
+        work_detail = (f"{format_duration(longest_work['duration_seconds'])} in {longest_work['process']}" if longest_work else "No work focus recorded")
 
         d_sess = frag_data.get("longest_dev_session", {})
         dev_fmt = d_sess.get("formatted") if d_sess.get("duration_seconds", 0) >= 300 else None
@@ -350,6 +386,9 @@ class TimelineService:
             unified_dev_formatted=dev_fmt,
             unified_dev_span=dev_span,
             description=frag_data.get("description", ""),
+            longest_work_detail=work_detail,
+            editor_seconds=cat_totals.get("Code & Engineering", 0),
+            dev_arc_seconds=d_sess.get("duration_seconds", 0),
         )
 
         active_win = None
@@ -379,9 +418,79 @@ class TimelineService:
             is_tracking_paused=is_paused,
             active_window=active_win,
             last_updated=data.get("last_updated"),
+            sessions=(session_payload := self.get_computer_sessions(data.get('date',current_today),live_data=full_data if full_data.get('date') == current_today else None))['sessions'],
+            current_session=session_payload['current_session'],
+            settings={"tick_seconds": self.config.tracker.tick_interval_seconds,
+                      "idle_seconds": self.config.tracker.idle_threshold_seconds,
+                      "audio_idle_seconds": self.config.tracker.audio_idle_threshold_seconds,
+                      "meeting_idle_seconds": self.config.tracker.meeting_idle_threshold_seconds,
+                      "cutoff_hour": cutoff, "session_gap_minutes": self.config.tracker.session_gap_minutes,
+                      "cloud_sync": self.config.supabase.enabled, "provider": "Gemini",
+                      "ai_model":self.config.ai.model,"audit_schedule":self.config.schedule.auto_report_time,
+                      "delivery_mode":self.config.delivery.output_mode,"toast_enabled":self.config.delivery.enable_desktop_toast,
+                      "lan_enabled": self.config.web.host not in ("127.0.0.1", "localhost", "::1")},
+            goals=self.history.goal_progress(full_data),
+            actual_work_seconds=sum(b.get("duration_seconds",0) for b in timeline_blocks if b.get("is_work")),
         )
 
-    def get_timeline_payload(self, target_date: Optional[str] = None) -> TimelineResponseSchema:
+    def invalidate_sessions(self):
+        with self._session_lock:
+            self._session_day_cache.clear()
+
+    def get_computer_sessions(self, target_date='today', *, all_dates=False, live_data=None):
+        """Keep one session across logical-day files and expose full saved history."""
+        cutoff=self.config.schedule.day_boundary_cutoff_hour
+        today=get_logical_date(cutoff_hour=cutoff)
+        selected=today if target_date in (None,'today') else target_date
+        day_start=datetime.fromisoformat(selected).replace(hour=cutoff).astimezone()
+        day_end=(datetime.fromisoformat(selected).replace(hour=cutoff)+timedelta(days=1)).astimezone()
+        now=datetime.now().astimezone()
+        live_data=live_data if live_data is not None else self.read_temp_today_resilient()
+        payloads=[]
+        with self._session_lock:
+            snapshots=dict(self.history.day_snapshots())
+            # Archives created since this service started are also available.
+            if selected not in snapshots and selected != live_data.get('date'):
+                archived=self.get_data_for_date(selected)
+                if archived:
+                    snapshots[selected]=json.dumps(archived)
+            for logical_date,raw in snapshots.items():
+                if logical_date == live_data.get('date'):
+                    continue
+                cached=self._session_day_cache.get(logical_date)
+                if not cached or cached[0] != raw:
+                    try:
+                        snapshot=self.history.apply(json.loads(raw))
+                        intervals=normalize_intervals(snapshot.get('timeline_blocks',[]),logical_date,cutoff)
+                    except (ValueError,TypeError):
+                        continue
+                    converted=[{**{k:v for k,v in b.items() if k not in ('start_dt','end_dt')},
+                                'start_utc':b['start_dt'].isoformat(),'end_utc':b['end_dt'].isoformat(),
+                                'logical_date':logical_date} for b in intervals]
+                    cached=(raw,converted,snapshot.get('power_events',[]))
+                    self._session_day_cache[logical_date]=cached
+                payloads.append((cached[1],cached[2]))
+            intervals=normalize_intervals(live_data.get('timeline_blocks',[]),live_data.get('date',today),cutoff)
+            converted=[{**{k:v for k,v in b.items() if k not in ('start_dt','end_dt')},
+                        'start_utc':b['start_dt'].isoformat(),'end_utc':b['end_dt'].isoformat(),
+                        'logical_date':live_data.get('date',today)} for b in intervals]
+            payloads.append((converted,live_data.get('power_events',[])))
+            blocks=[b for intervals,events in payloads for b in intervals]
+            events=[event for intervals,events in payloads for event in events]+self.history.power_events()
+            sessions=compute_sessions(blocks,self.config.tracker.session_gap_minutes,
+                logical_date=today,cutoff_hour=cutoff,as_of=now,is_live=True,power_events=events)
+        selected_sessions=[]
+        for session in sessions:
+            left=max(datetime.fromisoformat(session['start_utc']),day_start)
+            right=min(datetime.fromisoformat(session['end_utc']),day_end)
+            session['day_span_seconds']=max(0,int((right-left).total_seconds()))
+            if session['day_span_seconds'] > 0:
+                selected_sessions.append(session)
+        return {'date':selected,'cutoff_hour':cutoff,'sessions':sessions if all_dates else selected_sessions,
+                'current_session':next((s for s in reversed(sessions) if s['is_open']),None),
+                'snapshot_at':now.isoformat(),'all_dates':all_dates}
+
+    def get_timeline_payload(self, target_date: Optional[str] = None, scope: Optional[Dict[str, Any]] = None) -> TimelineResponseSchema:
         """Construct the phase-partitioned TimelineResponseSchema."""
         cutoff = getattr(self.config.schedule, "day_boundary_cutoff_hour", 4)
         current_today = get_logical_date(cutoff_hour=cutoff)
@@ -391,6 +500,7 @@ class TimelineService:
         if not data:
             return TimelineResponseSchema(date=d_str, phases=[], total_items=0)
 
+        data = scope_data(data, cutoff_hour=cutoff, **(scope or {}))
         raw_blocks = data.get("timeline_blocks", [])
 
         # Process and merge contiguous blocks
@@ -405,19 +515,21 @@ class TimelineService:
             start_t = b.get("start", "")
             end_t = b.get("end", "")
 
-            if dur < 15 and proc != "AFK":
+            if dur <= 0:
                 continue
 
-            if cur and cur["process"] == proc and (cur["title"] == clean_t or proc == "AFK"):
+            if cur and not b.get("id") and cur["process"] == proc and (cur["title"] == clean_t or proc == "AFK") and cur["end"] == start_t:
                 cur["end"] = end_t
                 cur["duration_seconds"] += dur
             else:
-                if cur and cur["duration_seconds"] >= 20:
+                if cur:
                     merged.append(cur)
-                cat = _categorize_activity(proc, clean_t)
-                is_game = (cat == "Gaming" or is_game_activity(proc, raw_title))
+                cat = b.get("category") or _categorize_activity(proc, clean_t)
+                is_game = b.get("is_game", cat == "Gaming" or is_game_activity(proc, raw_title))
                 is_gap = (cat == "Offline / Rest" and ("sleep" in clean_t.lower() or "gap" in clean_t.lower()))
                 cur = {
+                    "id": b.get("id"), "start_utc": b.get("start_utc"), "end_utc": b.get("end_utc"),
+                    "is_work": b.get("is_work", False), "classification_source": b.get("classification_source", "built-in"),
                     "start": start_t,
                     "end": end_t,
                     "process": proc,
@@ -429,7 +541,7 @@ class TimelineService:
                     "is_gap": is_gap,
                 }
 
-        if cur and cur["duration_seconds"] >= 20:
+        if cur:
             merged.append(cur)
 
         # Partition into session phases in strict chronological order
@@ -455,6 +567,8 @@ class TimelineService:
                 current_phase_items = []
 
             block_schema = TimelineBlockSchema(
+                id=item.get("id"), start_utc=item.get("start_utc"), end_utc=item.get("end_utc"),
+                is_work=item.get("is_work",False), classification_source=item.get("classification_source","built-in"),
                 start=item["start"],
                 end=item["end"],
                 process=item["process"][:-4] if item["process"].lower().endswith(".exe") else item["process"],
@@ -472,9 +586,12 @@ class TimelineService:
             phases_list.append(SessionPhaseSchema(phase_name=current_phase_name, items=current_phase_items))
 
         return TimelineResponseSchema(
-            date=d_str,
+            date=data.get("date", d_str),
             phases=phases_list,
             total_items=len(merged),
+            cutoff_hour=cutoff,
+            day_start_utc=datetime.fromisoformat(data["date"]).replace(hour=cutoff).astimezone().isoformat(),
+            day_end_utc=(datetime.fromisoformat(data["date"]).replace(hour=cutoff)+timedelta(days=1)).astimezone().isoformat(),
         )
 
     def get_audit_report(self, target_date: Optional[str] = None) -> AuditResponseSchema:

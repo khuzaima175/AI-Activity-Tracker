@@ -2,14 +2,14 @@
  * Linear-Grade Metrics, Cognitive Stability, Category Allocation, and Top Apps.
  */
 
-import { store, getCategoryMeta, renderIcon } from '../state.js';
+import { store, getCategoryMeta, renderIcon, escapeHtml } from '../state.js';
 
 /**
  * Generate a clean 60x20 SVG sparkline string from a 7-point numeric array.
  */
 function createSparklineSvg(dataPoints, strokeColor = '#5E6AD2') {
   if (!dataPoints || dataPoints.length < 2) {
-    dataPoints = [12, 18, 14, 25, 20, 32, 28]; // Fallback trend
+    return ''; // Missing history is not a trend.
   }
   const min = Math.min(...dataPoints);
   const max = Math.max(...dataPoints);
@@ -60,15 +60,17 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
   let lastActiveFilter = null;
 
   function render(state) {
-    const { statusData, activeCategoryFilter } = state;
+    const { activeCategoryFilter } = state;
+    const statusData = state.scopedStatusData || state.statusData;
     if (!statusData) return;
+    heroContainer?.setAttribute('aria-busy', String(Boolean(state.isScopeLoading)));
 
     const cog = statusData.cognitive_flow || {};
     const categories = statusData.categories || [];
     const topApps = statusData.top_apps || [];
 
     // Perf guard: Only re-render if metrics aggregates or filter changed (skips 1s active_window ticks)
-    const metricsHash = `${statusData.date || ''}|${statusData.total_formatted}|${statusData.active_work_formatted}|${statusData.work_percentage}|${statusData.afk_formatted}|${cog.switches_per_10m}|${cog.level}|${categories.length}|${topApps.length}`;
+    const metricsHash = JSON.stringify([statusData, state.focusScope]);
     if (metricsHash === lastMetricsHash && activeCategoryFilter === lastActiveFilter) {
       return;
     }
@@ -83,32 +85,30 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
         <!-- Card 1: Tracked Span -->
         <div class="kpi-card">
           <div class="kpi-top-row">
-            <span class="kpi-label">Tracked Span</span>
+            <span class="kpi-label">Tracked Time</span>
             <span class="kpi-icon">${renderIcon('activity')}</span>
           </div>
           <div class="kpi-mid-row">
             <span class="kpi-value">${statusData.total_formatted || '0h 00m'}</span>
-            ${createSparklineSvg([240, 310, 290, 420, 380, 490, 460], 'var(--text-3)')}
           </div>
           <div class="kpi-bottom-row">
-            <span>Biological timeline</span>
-            <span class="kpi-delta neutral">100% logged</span>
+            <span>${statusData.sessions?.length || 0} sessions · ${statusData.date ? new Date(`${statusData.date}T12:00:00`).toLocaleDateString([], {month:'short',day:'numeric'}) : 'selected day'}</span>
+            <span class="kpi-delta neutral">Excludes offline gaps</span>
           </div>
         </div>
 
         <!-- Card 2: Active Productive Work -->
         <div class="kpi-card">
           <div class="kpi-top-row">
-            <span class="kpi-label">Active Work</span>
+            <span class="kpi-label">Active Time</span>
             <span class="kpi-icon" style="color: var(--cat-code);">${renderIcon('code')}</span>
           </div>
           <div class="kpi-mid-row">
             <span class="kpi-value">${statusData.active_work_formatted || '0h 00m'}</span>
-            ${createSparklineSvg([120, 180, 210, 195, 260, 310, 290], 'var(--cat-code)')}
           </div>
           <div class="kpi-bottom-row">
             <span>${statusData.work_percentage}% of tracked span</span>
-            <span class="kpi-delta positive">+42m vs avg</span>
+            <span class="kpi-delta neutral">Includes recreation</span>
           </div>
         </div>
 
@@ -120,11 +120,10 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
           </div>
           <div class="kpi-mid-row">
             <span class="kpi-value">${statusData.afk_formatted || '0h 00m'}</span>
-            ${createSparklineSvg([45, 60, 30, 80, 50, 40, 55], 'var(--cat-rest)')}
           </div>
           <div class="kpi-bottom-row">
             <span>${statusData.afk_percentage}% of total span</span>
-            <span class="kpi-delta neutral">&plusmn;0m balanced</span>
+            <span class="kpi-delta neutral">Recorded AFK</span>
           </div>
         </div>
 
@@ -136,14 +135,17 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
           </div>
           <div class="kpi-mid-row">
             <span class="kpi-value">${statusData.gaming_formatted || '0m'}</span>
-            ${createSparklineSvg([0, 0, 45, 0, 60, 30, 15], 'var(--cat-game)')}
           </div>
           <div class="kpi-bottom-row">
             <span>Non-work sessions</span>
-            <span class="kpi-delta neutral">Under cap</span>
+            <span class="kpi-delta neutral">Part of active time</span>
           </div>
         </div>
       `;
+      const gamingCard=heroContainer.querySelectorAll('.kpi-card')[3];
+      gamingCard.tabIndex=0;gamingCard.setAttribute('role','button');gamingCard.setAttribute('aria-label','Filter Gaming');
+      gamingCard.onclick=()=>store.setState({activeCategoryFilter:store.getState().activeCategoryFilter==='Gaming'?null:'Gaming'});
+      gamingCard.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();gamingCard.click();}};
     }
 
     // ------------------------------------------------------------------------
@@ -168,12 +170,7 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
         stateBg = 'rgba(248, 81, 73, 0.12)';
       }
 
-      let coachHint = 'Balanced attention flow. Single-task blocks exceeding 25 min.';
-      if (cog.switches_per_10m > 18) {
-        coachHint = 'High cognitive switching velocity. Consider a 25-min single-tab sprint.';
-      } else if (cog.flow_state_pct >= 60) {
-        coachHint = 'Deep cognitive flow sustained with minimal interruption.';
-      }
+      const coachHint = cog.description || 'Not enough activity to assess switching.';
 
       focusContainer.innerHTML = `
         <div class="panel-card" style="height: 100%;">
@@ -187,10 +184,10 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
           <div class="focus-card-body">
             <div class="focus-hero-row">
               <div class="focus-gauge-container">
-                ${createGaugeSvg(0.85, stateColor)}
+                ${createGaugeSvg((cog.flow_state_pct || 0) / 100, stateColor)}
                 <div class="focus-gauge-center">
-                  <div class="focus-gauge-score" style="color: ${stateColor};">8.4</div>
-                  <div class="focus-gauge-caption">stability</div>
+                  <div class="focus-gauge-score" style="color: ${stateColor};">${cog.level === 'Insufficient data' ? '—' : `${cog.flow_state_pct || 0}%`}</div>
+                  <div class="focus-gauge-caption">steady blocks</div>
                 </div>
               </div>
 
@@ -228,30 +225,31 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
 
             <div class="focus-coach-box">
               ${renderIcon('sparkles')}
-              <span>${coachHint}</span>
+              <span>${escapeHtml(coachHint)}</span>
             </div>
 
             <div class="focus-kv-list">
               <div class="focus-kv-row">
-                <span class="focus-kv-label">Longest Focus Block</span>
-                <span class="focus-kv-value" title="${cog.longest_flow_detail || 'None'}">
-                  ${cog.longest_flow_detail || 'None logged'}
+                <span class="focus-kv-label">Longest focus <select id="focusScope" aria-label="Focus scope"><option value="work" ${state.focusScope === 'work' ? 'selected' : ''}>Work focus</option><option value="any" ${state.focusScope === 'any' ? 'selected' : ''}>Any focus</option></select></span>
+                <span class="focus-kv-value">
+                  ${escapeHtml(state.focusScope === 'any' ? cog.longest_flow_detail : cog.longest_work_detail)}
                 </span>
               </div>
               <div class="focus-kv-row">
                 <span class="focus-kv-label">Unified AI Dev Arc</span>
                 <span class="focus-kv-value">
-                  ${cog.unified_dev_formatted ? `${cog.unified_dev_formatted} ${cog.unified_dev_span || ''}` : 'None logged yet'}
+                  ${cog.unified_dev_formatted ? `${escapeHtml(cog.unified_dev_formatted)} dev/AI arc (includes brief interruptions)` : 'None logged yet'}
                 </span>
               </div>
               <div class="focus-kv-row">
-                <span class="focus-kv-label">14-Day Velocity Delta</span>
-                <span class="focus-kv-value" style="color: var(--ok);">&minus;3.1 switches/10m</span>
+                <span class="focus-kv-label">Code &amp; Engineering time</span>
+                <span class="focus-kv-value">${Math.floor((cog.editor_seconds || 0) / 60)}m across the day</span>
               </div>
             </div>
           </div>
         </div>
       `;
+      focusContainer.querySelector('#focusScope').onchange = e => store.setState({ focusScope: e.target.value });
     }
 
     // ------------------------------------------------------------------------
@@ -277,7 +275,7 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
         `;
 
         catLegendRowsHtml += `
-          <div class="cat-legend-row ${isActiveFilter ? 'active-filter' : ''}"
+          <div class="cat-legend-row ${isActiveFilter ? 'active-filter' : ''} ${activeCategoryFilter && !isActiveFilter ? 'filter-dimmed' : ''}"
                data-cat="${cat.category}"
                tabindex="0"
                role="button"
@@ -401,7 +399,7 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
           displayTitles.forEach((pt) => {
             childRowsHtml += `
               <div class="app-child-row">
-                <span class="app-child-title" title="${pt.title}">${pt.title || 'Untitled Session'}</span>
+                <span class="app-child-title" title="${escapeHtml(pt.title)}">${escapeHtml(pt.title || 'Untitled Session')}</span>
                 <span class="app-child-dur">${pt.formatted}</span>
               </div>
             `;
@@ -430,7 +428,7 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
             <div class="app-accordion-header">
               <div class="app-accordion-brand">
                 <div class="app-avatar-box">${initial}</div>
-                <span class="app-accordion-name">${displayName}</span>
+                <span class="app-accordion-name">${escapeHtml(displayName)}</span>
               </div>
               <div class="app-accordion-right">
                 <span class="app-accordion-total">${app.formatted}</span>

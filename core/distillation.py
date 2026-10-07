@@ -219,10 +219,10 @@ def compute_fragmentation_metrics(
             "tab_switches": 0,
             "vibe_switches": 0,
             "switches_per_10m": 0.0,
-            "level": "Deep Flow State 🌊",
-            "badge": "🌊 Deep Flow",
+            "level": "Insufficient data",
+            "badge": "Insufficient data",
             "description": "No active screen time or switches recorded.",
-            "flow_state_pct": 100.0,
+            "flow_state_pct": 0.0,
             "balanced_pct": 0.0,
             "thrashing_pct": 0.0,
             "longest_flow_session": {
@@ -248,7 +248,7 @@ def compute_fragmentation_metrics(
         title = b.get("title", "")
         dur = b.get("duration_seconds", 0)
         is_offline = (
-            proc in ("AFK", "System")
+            proc in ("AFK", "System", "Excluded")
             or b.get("is_gap")
             or "sleep" in title.lower()
             or "away from keyboard" in title.lower()
@@ -304,7 +304,7 @@ def compute_fragmentation_metrics(
         title = b.get("title", "")
         dur = b.get("duration_seconds", 0)
         is_offline = (
-            proc in ("AFK", "System")
+            proc in ("AFK", "System", "Excluded")
             or b.get("is_gap")
             or "sleep" in title.lower()
             or "away from keyboard" in title.lower()
@@ -356,7 +356,7 @@ def compute_fragmentation_metrics(
         title = b.get("title", "")
         dur = b.get("duration_seconds", 0)
         is_offline = (
-            proc in ("AFK", "System")
+            proc in ("AFK", "System", "Excluded")
             or b.get("is_gap")
             or "sleep" in title.lower()
             or "away from keyboard" in title.lower()
@@ -462,7 +462,7 @@ def compute_fragmentation_metrics(
         thrash_pct = round((thrashing_time / total_assessed) * 100.0, 1)
     else:
         flow_pct = 100.0 if switches_per_10m <= 10.0 else 0.0
-        bal_pct = 100.0 if (switches_per_10m <= 35.0 or (is_vibe_dominant and switches_per_10m <= 50.0)) else 0.0
+        bal_pct = 100.0 if (switches_per_10m > 10.0 and (switches_per_10m <= 35.0 or (is_vibe_dominant and switches_per_10m <= 50.0))) else 0.0
         thrash_pct = 100.0 if not (switches_per_10m <= 35.0 or (is_vibe_dominant and switches_per_10m <= 50.0)) else 0.0
 
     # 6. Overall level classification (Vibe Coding Aware)
@@ -493,6 +493,12 @@ def compute_fragmentation_metrics(
         if longest_flow_proc.lower().endswith(".exe")
         else longest_flow_proc
     )
+
+    # State describes the day-level switching rule; the sentence also reports
+    # the measured distribution instead of asserting cognitive immersion.
+    desc = f"{switches_per_10m} switches per 10 active minutes; {flow_pct}% steady blocks, {thrash_pct}% high-switching blocks."
+    if thrash_pct >= 15:
+        desc += " Mixed attention: consider a short single-task block."
 
     return {
         "total_switches": total_switches,
@@ -585,7 +591,7 @@ def distill_activity_data(
 
         # 1. Decompose extended AFK blocks where system was mostly asleep/off
         # e.g. start=09:41, end=11:03 (82m), but dur=586s (10m)
-        if proc == "AFK" and start_t and end_t:
+        if proc == "AFK" and start_t and end_t and not block.get("start_utc"):
             s_min = parse_time_to_minutes(start_t)
             e_min = parse_time_to_minutes(end_t)
             span_m = compute_time_gap_minutes(s_min, e_min)
@@ -623,7 +629,11 @@ def distill_activity_data(
         if current_session and start_t:
             cur_end_m = parse_time_to_minutes(current_session["end"])
             next_start_m = parse_time_to_minutes(start_t)
-            gap_m = compute_time_gap_minutes(cur_end_m, next_start_m)
+            if current_session.get("end_utc") and block.get("start_utc"):
+                from datetime import datetime
+                gap_m = max(0,(datetime.fromisoformat(block['start_utc'])-datetime.fromisoformat(current_session['end_utc'])).total_seconds()/60)
+            else:
+                gap_m = compute_time_gap_minutes(cur_end_m, next_start_m)
             if gap_m >= 5:
                 # Flush previous session
                 if current_session["duration"] >= min_dur or current_session.get("is_game") or current_session["process"] == "AFK":
@@ -642,7 +652,7 @@ def distill_activity_data(
                 current_session = None
 
         # Filter out sub-10s momentary noise (unless it's a game)
-        is_game = is_game_activity(proc, title)
+        is_game = block.get("is_game", is_game_activity(proc, title))
         if dur < min_dur and proc != "AFK" and not is_game:
             if current_session and current_session["process"] == proc:
                 current_session["end"] = end_t
@@ -659,12 +669,15 @@ def distill_activity_data(
         ):
             current_session["end"] = end_t
             current_session["duration"] += dur
+            current_session["end_utc"] = block.get("end_utc")
         else:
             if current_session and (current_session["duration"] >= min_dur or current_session.get("is_game") or current_session["process"] == "AFK"):
                 condensed_timeline.append(current_session)
 
             category = "Gaming" if is_game else ("Offline" if proc in ("AFK", "System") else "Work/Media")
+            category = block.get('category',category)
             current_session = {
+                "end_utc":block.get('end_utc'), "is_work":block.get('is_work',False),
                 "start": start_t,
                 "end": end_t,
                 "process": proc,
@@ -687,6 +700,9 @@ def distill_activity_data(
     closing_work_sessions.reverse()
 
     productive_work_seconds = max(0, total_screen_time - total_gaming_time)
+    if raw_blocks and any('is_work' in b for b in raw_blocks):
+        productive_work_seconds = sum(b.get('duration_seconds',0) for b in raw_blocks if b.get('is_work'))
+        total_gaming_time = sum(b.get('duration_seconds',0) for b in raw_blocks if b.get('is_game'))
     fragmentation = compute_fragmentation_metrics(raw_blocks, total_screen_time)
 
     return {
@@ -867,4 +883,3 @@ def build_audit_prompt(distilled: Dict[str, Any]) -> str:
     )
 
     return "\n".join(lines)
-

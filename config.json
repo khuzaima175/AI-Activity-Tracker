@@ -20,7 +20,8 @@
       "webex",
       "huddle",
       "meet.google.com"
-    ]
+    ],
+    "session_gap_minutes": 15
   },
   "privacy": {
     "ignored_apps": [
@@ -42,12 +43,7 @@
       "Bitwarden",
       "KeePass"
     ],
-    "custom_title_masks": {
-      "fitgirl": "Doing Something Strange",
-      "dodi-repack": "Doing Something Strange",
-      "uhdmovies": "Doing Something Strange",
-      "1337x": "Doing Something Strange"
-    }
+    "custom_title_masks": {}
   },
   "storage": {
     "temp_file_path": "./data/temp_today.json",
@@ -56,8 +52,6 @@
   },
   "delivery": {
     "output_mode": "all",
-    "discord_webhook_url": "",
-    "telegram_bot_token": "",
     "telegram_chat_id": "",
     "enable_desktop_toast": true,
     "email_to": "",
@@ -139,7 +133,6 @@
   "supabase": {
     "enabled": false,
     "url": "",
-    "key": "",
     "sync_macro_sessions": true,
     "sync_on_audit": true
   }

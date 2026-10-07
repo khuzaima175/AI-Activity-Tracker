@@ -17,6 +17,7 @@ load_dotenv(PROJECT_ROOT / ".env")
 @dataclass
 class TrackerConfig:
     tick_interval_seconds: int = 5
+    session_gap_minutes: int = 15
     idle_threshold_seconds: int = 180
     min_duration_seconds: int = 30
     audio_idle_threshold_seconds: int = 1800  # 30m when background audio is actively rendering
@@ -171,6 +172,7 @@ class WebConfig:
     host: str = "127.0.0.1"
     port: int = 8420
     auto_open_browser: bool = False
+    access_token: str = ""
     cors_origins: List[str] = field(default_factory=lambda: ["http://127.0.0.1:8420", "http://localhost:8420"])
 
 
@@ -209,6 +211,15 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         except Exception as e:
             print(f"[Warning] Failed to parse {config_path}: {e}. Using defaults.")
 
+    # Machine-specific domains/aliases stay outside tracked configuration.
+    private_rules = config_path.parent / "data" / "privacy.json"
+    if private_rules.exists():
+        with private_rules.open(encoding="utf-8") as handle:
+            local_privacy = json.load(handle)
+        if not isinstance(local_privacy, dict):
+            raise ValueError("data/privacy.json must contain a privacy object")
+        raw_data["privacy"] = {**raw_data.get("privacy", {}), **local_privacy}
+
     tracker_raw = raw_data.get("tracker", {})
     meeting_procs = tracker_raw.get("meeting_processes", [
         "zoom.exe", "teams.exe", "ms-teams.exe", "webexmta.exe", "webex.exe", "slack.exe"
@@ -217,6 +228,7 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         "zoom meeting", "google meet", "microsoft teams", "webex", "huddle", "meet "
     ])
     tracker = TrackerConfig(
+        session_gap_minutes=int(tracker_raw.get("session_gap_minutes", 15)),
         tick_interval_seconds=int(tracker_raw.get("tick_interval_seconds", 5)),
         idle_threshold_seconds=int(tracker_raw.get("idle_threshold_seconds", 180)),
         min_duration_seconds=int(tracker_raw.get("min_duration_seconds", 30)),
@@ -252,11 +264,11 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
     delivery_raw = raw_data.get("delivery", {})
     delivery = DeliveryConfig(
         output_mode=str(delivery_raw.get("output_mode", "all")).lower(),
-        discord_webhook_url=os.getenv("DISCORD_WEBHOOK_URL", delivery_raw.get("discord_webhook_url", "")).strip(),
-        telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", delivery_raw.get("telegram_bot_token", "")).strip(),
+        discord_webhook_url=os.getenv("DISCORD_WEBHOOK_URL", "").strip(),
+        telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", delivery_raw.get("telegram_chat_id", "")).strip(),
         enable_desktop_toast=bool(delivery_raw.get("enable_desktop_toast", True)),
-        resend_api_key=os.getenv("RESEND_API_KEY", delivery_raw.get("resend_api_key", "")).strip(),
+        resend_api_key=os.getenv("RESEND_API_KEY", "").strip(),
         email_to=os.getenv("REPORT_EMAIL_TO", delivery_raw.get("email_to", "")).strip(),
         email_from=os.getenv("REPORT_EMAIL_FROM", delivery_raw.get("email_from", "Daily Chronicle <onboarding@resend.dev>")).strip(),
         email_reply_to=os.getenv("REPORT_EMAIL_REPLY_TO", delivery_raw.get("email_reply_to", "")).strip(),
@@ -331,6 +343,7 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
 
     web_raw = raw_data.get("web", {})
     web = WebConfig(
+        access_token=os.getenv("TRACKER_WEB_TOKEN", "").strip(),
         enabled=bool(web_raw.get("enabled", True)),
         host=str(web_raw.get("host", "127.0.0.1")),
         port=int(web_raw.get("port", 8420)),
@@ -342,7 +355,7 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
     supabase = SupabaseConfig(
         enabled=bool(supabase_raw.get("enabled", False)),
         url=os.getenv("SUPABASE_URL", supabase_raw.get("url", "")).strip(),
-        key=os.getenv("SUPABASE_KEY", os.getenv("SUPABASE_SERVICE_KEY", supabase_raw.get("key", ""))).strip(),
+        key=os.getenv("SUPABASE_KEY", os.getenv("SUPABASE_SERVICE_KEY", "")).strip(),
         sync_macro_sessions=bool(supabase_raw.get("sync_macro_sessions", True)),
         sync_on_audit=bool(supabase_raw.get("sync_on_audit", True)),
     )

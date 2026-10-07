@@ -50,6 +50,10 @@ export const CATEGORY_META = {
   },
 };
 
+export function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 export function getCategoryMeta(categoryName) {
   return (
     CATEGORY_META[categoryName] || {
@@ -88,6 +92,8 @@ class AppStore {
       selectedDate: 'today',
       availableDates: [],
       statusData: null,
+      liveStatusData: null,
+      sessionHistoryScope: 'all',
       timelineData: null,
       auditReport: null,
       connectionState: 'connecting',
@@ -96,6 +102,10 @@ class AppStore {
       isSettingsOpen: false,
       activeCategoryFilter: null,
       activeAppFilter: null,
+      focusScope: 'work',
+      activeTimeRange: null,
+      scopedStatusData: null,
+      scopedTimelineData: null,
       timelineDensity: localStorage.getItem('agy_timeline_density') || 'comfortable',
       activeNavRoute: 'today',
       toast: null,
@@ -108,6 +118,9 @@ class AppStore {
   }
 
   setState(partial) {
+    if (partial.selectedDate && partial.selectedDate !== this.state.selectedDate) {
+      partial = {...partial, activeTimeRange:null, scopedStatusData:null, scopedTimelineData:null};
+    }
     this.state = { ...this.state, ...partial };
     this.notify();
   }

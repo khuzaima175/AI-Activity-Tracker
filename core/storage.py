@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import shutil
 import threading
+import uuid
 from typing import Any, Dict, List, Optional
 from core.config import StorageConfig
 
@@ -43,9 +44,18 @@ class ActivityStorage:
         self.archive_folder.mkdir(parents=True, exist_ok=True)
 
         self._lock = threading.RLock()
+        from core.history import HistoryStore
+        self.history = HistoryStore(self.temp_file.parent / "history.sqlite3")
         self.current_data: Dict[str, Any] = self._load_or_initialize()
         self._dirty: bool = False
         self._last_flush_time: float = 0.0
+        self._force_new_block = False
+        events=self.current_data.get('power_events',[])
+        if events:
+            try:
+                self._force_new_block=datetime.fromisoformat(events[-1]['timestamp_utc']) >= datetime.fromisoformat(self.current_data['last_updated_utc'])
+            except (KeyError,TypeError,ValueError):
+                pass
 
     def _get_today_str(self) -> str:
         cutoff = getattr(self.config, "day_boundary_cutoff_hour", 4)
@@ -64,6 +74,7 @@ class ActivityStorage:
             "afk_seconds": 0,
             "activities": {},  # { process_name: { window_title: seconds } }
             "timeline_blocks": [],  # [ { start, end, process, title, duration_seconds } ]
+            "power_events": [],
             "audited": False,
         }
 
@@ -197,11 +208,11 @@ class ActivityStorage:
             if gap_seconds < 0:
                 gap_seconds = 0.0
 
-            if gap_seconds >= 300:
+            if gap_seconds - duration_seconds >= 300 and process_name != "System":
                 is_gap = True
                 blocks = self.current_data.setdefault("timeline_blocks", [])
                 gap_start = blocks[-1]["end"] if blocks else (now_local - timedelta(seconds=gap_seconds)).strftime("%H:%M")
-                gap_end = now_local.strftime("%H:%M")
+                gap_end = (now_local-timedelta(seconds=duration_seconds)).strftime("%H:%M")
                 if gap_start != gap_end or not blocks:
                     blocks.append(
                         {
@@ -209,13 +220,18 @@ class ActivityStorage:
                             "end": gap_end,
                             "process": "System",
                             "title": "System Sleep / Offline Gap",
-                            "duration_seconds": int(gap_seconds),
+                            "duration_seconds": int(gap_seconds-duration_seconds),
+                            "id": uuid.uuid4().hex,
+                            "start_utc": (now_utc - timedelta(seconds=gap_seconds)).isoformat(),
+                            "end_utc": (now_utc-timedelta(seconds=duration_seconds)).isoformat(),
+                            "state": "offline",
                         }
                     )
 
             self.current_data["last_updated"] = now_local.isoformat()
             self.current_data["last_updated_utc"] = now_utc.isoformat()
-            self.current_data["total_tracked_seconds"] += duration_seconds
+            if process_name != "System":
+                self.current_data["total_tracked_seconds"] += duration_seconds
 
             if is_afk:
                 self.current_data["afk_seconds"] += duration_seconds
@@ -227,8 +243,9 @@ class ActivityStorage:
 
             # Update per-app tally
             activities = self.current_data.setdefault("activities", {})
-            app_dict = activities.setdefault(p_name, {})
-            app_dict[w_title] = app_dict.get(w_title, 0) + duration_seconds
+            if p_name != "System":
+                app_dict = activities.setdefault(p_name, {})
+                app_dict[w_title] = app_dict.get(w_title, 0) + duration_seconds
 
             # Update timeline blocks
             blocks = self.current_data.setdefault("timeline_blocks", [])
@@ -236,12 +253,18 @@ class ActivityStorage:
 
             if (
                 not is_gap
+                and not self._force_new_block
                 and blocks
                 and blocks[-1]["process"] == p_name
                 and blocks[-1]["title"] == w_title
             ):
                 blocks[-1]["end"] = time_str
                 blocks[-1]["duration_seconds"] += duration_seconds
+                blocks[-1]["end_utc"] = now_utc.isoformat()
+                if not blocks[-1].get('start_utc'):
+                    blocks[-1]['start_utc']=(now_utc-timedelta(seconds=blocks[-1]['duration_seconds'])).isoformat()
+                    blocks[-1]['approximate']=True
+                blocks[-1]['end_is_precise']=True
             else:
                 blocks.append(
                     {
@@ -250,13 +273,58 @@ class ActivityStorage:
                         "process": p_name,
                         "title": w_title,
                         "duration_seconds": duration_seconds,
+                        "id": uuid.uuid4().hex,
+                        "start_utc": (now_utc - timedelta(seconds=duration_seconds)).isoformat(),
+                        "end_utc": now_utc.isoformat(),
+                        "state": "offline" if p_name == "System" else ("afk" if is_afk else "active"),
                     }
                 )
 
             self._dirty = True
+            self._force_new_block = False
 
             if force_flush or (now_local.timestamp() - self._last_flush_time >= 5):
                 self.flush()
+
+    def record_excluded(self, duration_seconds: int) -> None:
+        """Persist anonymous continuity without retaining excluded app/title data.
+
+        The interval breaks app merging and prevents exclusions being called sleep.
+        It never contributes to tracked, active, or application totals.
+        """
+        with self._lock:
+            now = datetime.now(timezone.utc)
+            blocks = self.current_data.setdefault("timeline_blocks", [])
+            if blocks and blocks[-1].get("state") == "excluded" and not self._force_new_block:
+                blocks[-1]["end_utc"] = now.isoformat()
+                blocks[-1]["end"] = datetime.now().strftime("%H:%M")
+                blocks[-1]["duration_seconds"] += duration_seconds
+            else:
+                blocks.append({
+                    "id": uuid.uuid4().hex, "process": "Excluded", "title": "Excluded activity",
+                    "start": datetime.now().strftime("%H:%M"), "end": datetime.now().strftime("%H:%M"),
+                    "start_utc": (now - timedelta(seconds=duration_seconds)).isoformat(),
+                    "end_utc": now.isoformat(), "duration_seconds": duration_seconds, "state": "excluded",
+                })
+            self.current_data["last_updated"] = datetime.now().isoformat()
+            self.current_data["last_updated_utc"] = now.isoformat()
+            self._dirty = True
+            self._force_new_block=False
+            self.flush()
+
+    def record_power_event(self, kind: str) -> None:
+        if kind not in ('suspend','resume','shutdown','logoff'):
+            raise ValueError('Unsupported power event')
+        with self._lock:
+            event={'kind':kind,'timestamp_utc':datetime.now(timezone.utc).isoformat()}
+            self.current_data.setdefault('power_events',[]).append(event)
+            self._force_new_block=True
+            self._dirty=True
+            # Capture/recovery JSON is flushed before the optional SQLite mirror.
+            self.flush(mirror=False)
+            # A small global boundary record survives the logical-day rollover.
+            try:self.history.record_power_event(event)
+            except Exception:pass  # JSON already contains the recovery record.
 
     def retroactive_reassign_last_window_to_afk(self, seconds: int) -> int:
         """Retroactively deduct seconds from the last active window and assign them to AFK.
@@ -267,6 +335,8 @@ class ActivityStorage:
         with self._lock:
             if seconds <= 0:
                 return 0
+            if self._force_new_block:
+                return 0
 
             blocks = self.current_data.get("timeline_blocks", [])
             if not blocks:
@@ -275,7 +345,9 @@ class ActivityStorage:
             # Find the last non-AFK, non-system block to deduct from
             last_work_block = None
             for b in reversed(blocks):
-                if b.get("process") not in ("AFK", "System"):
+                if b.get("process") in ("System", "Excluded"):
+                    break
+                if b.get("process") not in ("AFK", "System", "Excluded"):
                     last_work_block = b
                     break
 
@@ -300,6 +372,12 @@ class ActivityStorage:
                     del activities[proc]
 
             # 2. Adjust work block duration
+            original_end = last_work_block.get("end_utc")
+            if original_end:
+                afk_end = datetime.fromisoformat(original_end)
+                afk_start = afk_end - timedelta(seconds=to_reassign)
+                last_work_block["end_utc"] = afk_start.isoformat()
+                last_work_block["end"] = afk_start.astimezone().strftime("%H:%M")
             last_work_block["duration_seconds"] -= to_reassign
             if last_work_block["duration_seconds"] <= 0:
                 blocks.remove(last_work_block)
@@ -323,6 +401,10 @@ class ActivityStorage:
                         "process": "AFK",
                         "title": afk_title,
                         "duration_seconds": to_reassign,
+                        "id": uuid.uuid4().hex,
+                        "state": "afk",
+                        **({"start_utc": afk_start.isoformat(), "end_utc": afk_end.isoformat(),
+                            "start": afk_start.astimezone().strftime("%H:%M"), "end": afk_end.astimezone().strftime("%H:%M")} if original_end else {}),
                     }
                 )
 
@@ -330,7 +412,7 @@ class ActivityStorage:
             self.flush()
             return to_reassign
 
-    def flush(self) -> None:
+    def flush(self, *, mirror=True) -> None:
         """Atomically persist current data to temp_today.json using temp file + os.replace."""
         with self._lock:
             if not self._dirty and self.temp_file.exists():
@@ -346,6 +428,8 @@ class ActivityStorage:
 
                 # Atomic swap on Windows
                 os.replace(temp_swap, self.temp_file)
+                if mirror:
+                    self.history.save_day(snapshot)
                 self._dirty = False
                 self._last_flush_time = datetime.now().timestamp()
             except Exception as e:
@@ -356,7 +440,7 @@ class ActivityStorage:
                     except Exception:
                         pass
 
-    def archive_day(self, data: Optional[Dict[str, Any]] = None) -> Path:
+    def archive_day(self, data: Optional[Dict[str, Any]] = None, *, checkpoint_only=False) -> Path:
         """Archive audited data.
 
         If archiving an ongoing day (today), records the archive checkpoint and sets
@@ -373,9 +457,13 @@ class ActivityStorage:
             try:
                 with open(archive_path, "w", encoding="utf-8") as f:
                     json.dump(target_data, f, indent=2, ensure_ascii=False)
+                if day_date != today_str:
+                    self.history.save_day(target_data)
             except Exception as e:
                 print(f"[Storage] Error writing archive file {archive_path}: {e}")
 
+            if checkpoint_only:
+                return archive_path
             # Only update self.current_data if the archived day is the active day in memory
             if self.current_data.get("date") == day_date:
                 if day_date != today_str:
@@ -395,7 +483,7 @@ class ActivityStorage:
     def get_current_data(self) -> Dict[str, Any]:
         """Return a thread-safe deep copy of the current tracked metrics."""
         with self._lock:
-            return copy.deepcopy(self.current_data)
+            return self.history.apply(self.current_data)
 
     def get_yesterday_data(self) -> Optional[Dict[str, Any]]:
         """Retrieve yesterday's archived data dictionary if it exists."""
@@ -437,5 +525,3 @@ class ActivityStorage:
                     print(f"[Storage] Warning loading archive for {date_str}: {e}")
                     return None
             return None
-
-

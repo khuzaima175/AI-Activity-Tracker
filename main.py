@@ -128,7 +128,7 @@ def _render_ascii_bar(pct: float, width: int = 16) -> str:
     return "█" * filled + "░" * (width - filled)
 
 
-def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_limit: Optional[int] = None, timeline_limit: Optional[int] = None):
+def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_limit: Optional[int] = None, timeline_limit: Optional[int] = None, session_gap_minutes: int = 15):
     """Print an executive, highly readable real-time focus dashboard and timeline.
 
     Includes Late-Night Session Continuity Bridge: when inspecting early in the morning
@@ -166,6 +166,16 @@ def print_status(storage: ActivityStorage, view_yesterday: bool = False, hours_l
     print(f"📊 SILENT AUDITOR — {title_label} ({today_str})")
     print("=" * 68)
     print(f"🕒 Total Span: {format_duration(total_sec)}   │  💻 Active: {format_duration(work_sec)} ({work_pct}%)   │  ☕ AFK: {format_duration(afk_sec)} ({afk_pct}%)")
+    from core.sessions import compute_sessions
+    sessions = compute_sessions(data.get("timeline_blocks", []), session_gap_minutes,
+        logical_date=today_str, cutoff_hour=storage.config.day_boundary_cutoff_hour,
+        as_of=datetime.now().astimezone(), is_live=not view_yesterday,power_events=data.get('power_events',[]))
+    current_session = next((s for s in reversed(sessions) if s["is_open"]), None)
+    if current_session:
+        since = datetime.fromisoformat(current_session["start_utc"]).astimezone().strftime("%I:%M %p")
+        print(f"💻 Current session: {format_duration(current_session['span_seconds'])} since {since} · {current_session['active_percentage']}% active (observed)")
+    else:
+        print(f"💻 Computer sessions: {len(sessions)} observed; no current session confirmed")
 
     # Late-Night Session Continuity Bridge (00:00 - 05:00 AM)
     yesterday_night_blocks = []
@@ -610,7 +620,7 @@ def main():
                 while True:
                     storage.reload()
                     os.system("cls" if os.name == "nt" else "clear")
-                    print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit)
+                    print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit, session_gap_minutes=config.tracker.session_gap_minutes)
                     print(f"\n[🔄 Live Watch Mode · {datetime.now().strftime('%I:%M:%S %p')}] Updating every {args.interval}s │ Press Ctrl+C to exit")
                     time.sleep(args.interval)
             except KeyboardInterrupt:
@@ -621,7 +631,7 @@ def main():
                 traceback.print_exc()
             return
         else:
-            print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit)
+            print_status(storage, view_yesterday=args.yesterday, hours_limit=args.hours, timeline_limit=args.limit, session_gap_minutes=config.tracker.session_gap_minutes)
             return
 
     if args.test_delivery:

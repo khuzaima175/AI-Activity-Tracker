@@ -34,6 +34,11 @@ class TestEndToEndAudit(unittest.TestCase):
         self.storage = ActivityStorage(self.config.storage)
         self.auditor = DailyAuditor(self.config, self.storage)
         self.dispatcher = DeliveryDispatcher(self.config.delivery)
+        # Integration fixtures must never send to configured real destinations.
+        for method in ("send_discord", "send_telegram"):
+            mock_channel = patch.object(DeliveryDispatcher, method, return_value=True)
+            mock_channel.start()
+            self.addCleanup(mock_channel.stop)
 
     def tearDown(self):
         self.temp_dir.cleanup()
@@ -141,4 +146,3 @@ High momentum across architecture design and coding sprints.
 
 if __name__ == "__main__":
     unittest.main()
-

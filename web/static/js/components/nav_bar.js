@@ -2,8 +2,9 @@
  * Linear-Grade Topbar, Sidebar, and Footer Status Bar.
  */
 
-import { store, renderIcon } from '../state.js';
+import { store, renderIcon, escapeHtml } from '../state.js';
 import { fetchStatus, fetchTimeline, fetchAuditReport, triggerManualAudit } from '../api.js';
+import { openAuditPreview } from './audit_preview.js';
 
 export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavEl) {
   let lastTopbarHash = '';
@@ -19,7 +20,7 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
       if (state.toast) {
         toastEl.innerHTML = `
           <div class="toast-item ${state.toast.type}">
-            <span>${state.toast.message}</span>
+            <span>${escapeHtml(state.toast.message)}</span>
           </div>
         `;
         clearTimeout(activeToastTimer);
@@ -213,10 +214,14 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
         if (auditNowBtn) {
           auditNowBtn.onclick = async () => {
             if (store.getState().isAuditing) return;
+            let previewId;
+            try { previewId=await openAuditPreview(); }
+            catch(error){store.showToast(error.message,'warn');return;}
+            if(!previewId)return;
             store.setState({ isAuditing: true });
             store.showToast('Synthesizing AI daily audit...', 'ok');
             try {
-              const res = await triggerManualAudit();
+              const res = await triggerManualAudit(previewId);
               if (res.success && res.report_markdown) {
                 store.setState({
                   auditReport: {
@@ -252,6 +257,9 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
             ${renderIcon('calendar')}
             <span>Timeline</span>
           </a>
+          <a class="sidebar-nav-item ${activeNavRoute === 'sessions' ? 'active' : ''}" data-route="sessions">
+            ${renderIcon('activity')}<span>Sessions</span>
+          </a>
           <a class="sidebar-nav-item ${activeNavRoute === 'reports' ? 'active' : ''}" data-route="reports">
             ${renderIcon('file-text')}
             <span>Reports</span>
@@ -265,7 +273,7 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
         <div class="sidebar-footer-links">
           <div class="sidebar-privacy-badge">
             ${renderIcon('lock')}
-            <span>100% Private (Local)</span>
+            <span>Local-first capture</span>
           </div>
         </div>
       `;
@@ -283,6 +291,8 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
             store.setState({ activeNavRoute: 'timeline' });
             const tl = document.getElementById('timelineRoot');
             if (tl) tl.scrollIntoView({ behavior: 'smooth' });
+          } else if (route === 'sessions') {
+            store.setState({activeNavRoute:'sessions'});
           } else if (route === 'reports') {
             store.setState({ isDrawerOpen: true });
           } else if (route === 'settings') {
@@ -305,14 +315,14 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
           <div class="statusbar-left">
             <span>Silent AI Auditor</span>
             <span class="statusbar-divider">&bull;</span>
-            <span>Active</span>
+            <span>${connectionState === 'connected' ? 'Live API' : 'Offline API'}</span>
             <span class="statusbar-divider">&bull;</span>
             <span>${totalSwitches} switches today</span>
           </div>
           <div class="statusbar-right">
-            <span>100% Local Storage</span>
+            <span>${statusData?.settings?.cloud_sync ? 'Cloud sync enabled' : 'Local logs · cloud sync off'}</span>
             <span class="statusbar-divider">&bull;</span>
-            <span>last sync: ${nowTime}</span>
+            <span>${connectionState === 'connected' ? 'Live connection' : 'Reconnecting'}</span>
             <span class="statusbar-divider">&bull;</span>
             <span>v2.1.0</span>
           </div>
@@ -332,6 +342,7 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
           ${renderIcon('calendar')}
           <span>Timeline</span>
         </button>
+        <button class="mobile-nav-btn ${activeNavRoute === 'sessions' ? 'active' : ''}" data-route="sessions">${renderIcon('activity')}<span>Sessions</span></button>
         <button class="mobile-nav-btn ${activeNavRoute === 'reports' ? 'active' : ''}" data-route="reports">
           ${renderIcon('file-text')}
           <span>Reports</span>
@@ -353,6 +364,8 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
             store.setState({ activeNavRoute: 'timeline' });
             const tl = document.getElementById('timelineRoot');
             if (tl) tl.scrollIntoView({ behavior: 'smooth' });
+          } else if (route === 'sessions') {
+            store.setState({activeNavRoute:'sessions'});
           } else if (route === 'reports') {
             store.setState({ isDrawerOpen: true });
           } else if (route === 'settings') {

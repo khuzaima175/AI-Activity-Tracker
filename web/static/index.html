@@ -7,9 +7,10 @@
   <meta name="description" content="Local-first executive focus dashboard, real-time attention fragmentation metrics, and AI daily life chronicle for Windows." />
   
   <!-- Core Design Tokens & Stylesheets -->
-  <link rel="stylesheet" href="/static/css/tokens.css" />
-  <link rel="stylesheet" href="/static/css/layout.css" />
-  <link rel="stylesheet" href="/static/css/components.css" />
+  <link rel="stylesheet" href="/static/css/tokens.css?v=2.2" />
+  <link rel="stylesheet" href="/static/css/layout.css?v=2.2" />
+  <link rel="stylesheet" href="/static/css/components.css?v=2.2" />
+  <link rel="stylesheet" href="/static/css/dashboard.css?v=2.3" />
 </head>
 <body>
   <!-- Hidden Inline SVG Sprite Container -->
@@ -28,22 +29,25 @@
       <!-- Main Scrollable Dashboard Content (max-width: 1280px) -->
       <main class="main-viewport" role="main">
         <div class="content-container">
-          <!-- KPI Row: 4 Stat Cards with 7-Day Sparklines -->
+          <div class="overview-grid"><section id="currentSessionRoot" aria-label="Current computer session"></section>
           <section class="kpi-grid" id="kpiCardsRoot" aria-label="Key Performance Indicators"></section>
+          </div>
+          <section id="sessionsPageRoot" aria-label="Computer session history" hidden></section>
+          <div id="dashboardSections">
 
           <!-- Day Ribbon 🎗️: 48px Full-Width Chronological Biological Strip -->
           <section class="day-ribbon-section" id="dayRibbonRoot" aria-label="Biological Day Activity Ribbon"></section>
-
-          <!-- Row 1: Balanced Analytics (Focus & Cognitive Stability | Category Allocation) -->
-          <div class="analytics-row">
-            <div id="focusCardRoot"></div>
-            <div id="categoryCardRoot"></div>
-          </div>
+          <section id="goalsRoot" aria-label="Goals and budgets"></section>
 
           <!-- Row 2: Operational Streams (Timeline Stream | Top Applications) -->
           <div class="operations-row">
             <section id="timelineRoot" aria-label="Chronological Timeline Stream"></section>
             <section id="topAppsRoot" aria-label="Top Applications and Sessions"></section>
+          </div>
+          <div class="analytics-row">
+            <div id="focusCardRoot"></div>
+            <div id="categoryCardRoot"></div>
+          </div>
           </div>
         </div>
       </main>
@@ -70,6 +74,6 @@
   <div class="sr-only" id="srLiveAnnouncer" aria-live="polite"></div>
 
   <!-- ES6 Bootstrap Module -->
-  <script type="module" src="/static/js/app.js"></script>
+  <script type="module" src="/static/js/app.js?v=2.3"></script>
 </body>
 </html>

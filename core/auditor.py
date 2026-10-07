@@ -16,6 +16,9 @@ from google import genai
 from core.config import AppConfig
 from core.distillation import distill_activity_data, build_audit_prompt
 from core.storage import ActivityStorage
+from core.privacy import sanitize_day
+from core.sessions import compute_sessions
+import json
 
 
 @dataclass
@@ -72,15 +75,22 @@ class DailyAuditor:
 
         raise RuntimeError(f"All Gemini models failed. Last error: {last_error}")
 
-    def audit_day_data(self, data: Dict[str, Any]) -> AuditResult:
+    def prepare_payload(self, data):
+        clean = sanitize_day(data, self.config.privacy)
+        distilled = distill_activity_data(clean, self.config.tracker)
+        sessions = compute_sessions(clean.get('timeline_blocks',[]),self.config.tracker.session_gap_minutes,
+            logical_date=clean['date'],cutoff_hour=self.config.schedule.day_boundary_cutoff_hour,
+            power_events=clean.get('power_events',[]))
+        facts = [{k:s[k] for k in ('span_seconds','active_seconds','afk_seconds','gaming_seconds','offline_seconds','unknown_seconds','approximate','boundary')} for s in sessions]
+        prompt = build_audit_prompt(distilled) + '\n\nOBSERVED COMPUTER SESSIONS (not uptime, boot, or physical sitting):\n' + json.dumps(facts)
+        return clean, distilled, prompt
+
+    def audit_day_data(self, data: Dict[str, Any], *, prepared=None, checkpoint_only=False) -> AuditResult:
         """Run audit on a specific day's data structure."""
         target_date = data.get("date", datetime.now().strftime("%Y-%m-%d"))
 
         # Step 1: Distill raw data
-        distilled = distill_activity_data(data, self.config.tracker)
-
-        # Step 2: Build single-shot prompt
-        prompt = build_audit_prompt(distilled)
+        clean, distilled, prompt = prepared or self.prepare_payload(data)
 
         # Step 3: Call Gemini
         report_markdown = self._call_gemini_with_fallback(prompt)
@@ -120,7 +130,7 @@ class DailyAuditor:
         )
 
         # Step 7: Archive data and reset local active state
-        self.storage.archive_day(data)
+        self.storage.archive_day(data, checkpoint_only=checkpoint_only)
 
         print(f"[DailyAuditor] Audit successfully completed! Report saved to {report_path}")
 

@@ -4,7 +4,8 @@
  * 2px color rails, interactive popover, and SSE live highlight animation.
  */
 
-import { store, getCategoryMeta, renderIcon, formatTime12h } from '../state.js';
+import { store, getCategoryMeta, renderIcon, formatTime12h, escapeHtml } from '../state.js';
+import { openCorrection } from './correction_editor.js';
 
 const CHUNK_SIZE = 40;
 
@@ -27,6 +28,7 @@ export function initTimelineStream(containerEl) {
   let lastActiveAppFilter = null;
   let lastTimelineDensity = null;
   let lastSelectedDate = null;
+  let lastRange = null;
   let isJumping = false;
   let hasAutoJumpedToday = false;
 
@@ -41,7 +43,8 @@ export function initTimelineStream(containerEl) {
   });
 
   function render(state, force = false) {
-    const { timelineData, activeCategoryFilter, activeAppFilter, timelineDensity, selectedDate } = state;
+    const { activeCategoryFilter, activeAppFilter, timelineDensity, selectedDate } = state;
+    const timelineData = state.scopedTimelineData || state.timelineData;
 
     // Check if relevant timeline state actually changed (avoids 1s tick destruction)
     if (!force &&
@@ -49,7 +52,7 @@ export function initTimelineStream(containerEl) {
         activeCategoryFilter === lastActiveFilter &&
         activeAppFilter === lastActiveAppFilter &&
         timelineDensity === lastTimelineDensity &&
-        selectedDate === lastSelectedDate) {
+        selectedDate === lastSelectedDate && state.activeTimeRange === lastRange) {
       return;
     }
 
@@ -65,6 +68,7 @@ export function initTimelineStream(containerEl) {
     lastActiveAppFilter = activeAppFilter;
     lastTimelineDensity = timelineDensity;
     lastSelectedDate = selectedDate;
+    lastRange = state.activeTimeRange;
 
     if (!timelineData) {
       containerEl.innerHTML = `
@@ -165,9 +169,10 @@ export function initTimelineStream(containerEl) {
       listHtml += `
         <li class="timeline-row ${isGap ? 'is-gap' : ''}"
             data-index="${idx}"
-            data-proc="${item.process}"
+            data-block-id="${escapeHtml(item.id)}"
+            data-proc="${escapeHtml(item.process)}"
             data-cat="${item.category}"
-            data-title="${(item.title || '').replace(/"/g, '&quot;')}"
+            data-title="${escapeHtml(item.title)}"
             data-dur="${item.formatted}"
             data-time="[${start12} &ndash; ${end12}]">
           <div class="timeline-rail" style="background-color: ${iconColor};"></div>
@@ -176,8 +181,8 @@ export function initTimelineStream(containerEl) {
           <div class="timeline-icon-col" style="color: ${iconColor};">
             ${renderIcon(iconName)}
           </div>
-          <span class="timeline-title-col" title="${item.title || ''}">${item.title || item.process}</span>
-          <span class="timeline-app-col">${item.process}</span>
+          <span class="timeline-title-col" title="${escapeHtml(item.title)}">${escapeHtml(item.title || item.process)}</span>
+          <span class="timeline-app-col">${escapeHtml(item.process)}</span>
         </li>
       `;
     });
@@ -188,9 +193,13 @@ export function initTimelineStream(containerEl) {
 
     // Dedicated Active Filter Bar (shown when a category or app is selected)
     let filterBarHtml = '';
-    const hasFilter = Boolean(activeCategoryFilter || activeAppFilter);
+    const hasFilter = Boolean(activeCategoryFilter || activeAppFilter || state.activeTimeRange);
     if (hasFilter) {
       let chipsHtml = '';
+      if (state.activeTimeRange) {
+        const label = value => new Date(value).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+        chipsHtml += `<div class="timeline-filter-chip-active">Range: ${label(state.activeTimeRange.start)} – ${label(state.activeTimeRange.end)} <button id="clearRangeBtn" type="button" aria-label="Clear time range">×</button></div>`;
+      }
       if (activeCategoryFilter) {
         chipsHtml += `
           <div class="timeline-filter-chip-active">
@@ -209,7 +218,7 @@ export function initTimelineStream(containerEl) {
           <div class="timeline-filter-chip-active">
             <span class="filter-chip-dot" style="background-color: var(--accent);"></span>
             <span class="filter-chip-text">
-              App: <strong>${activeAppFilter}</strong>
+              App: <strong>${escapeHtml(activeAppFilter)}</strong>
             </span>
             <button id="clearAppFilterBtn" type="button" class="filter-chip-remove" title="Clear app filter" aria-label="Clear app filter">
               ${renderIcon('x')}
@@ -301,6 +310,8 @@ export function initTimelineStream(containerEl) {
     // ------------------------------------------------------------------------
 
     // Clear filter buttons
+    const clearRangeBtn = containerEl.querySelector('#clearRangeBtn');
+    if (clearRangeBtn) clearRangeBtn.onclick = () => store.setState({activeTimeRange:null});
     const clearCatBtn = containerEl.querySelector('#clearCategoryFilterBtn');
     if (clearCatBtn) {
       clearCatBtn.onclick = (e) => {
@@ -319,7 +330,7 @@ export function initTimelineStream(containerEl) {
     if (clearLink) {
       clearLink.onclick = (e) => {
         e.stopPropagation();
-        store.setState({ activeCategoryFilter: null, activeAppFilter: null });
+        store.setState({ activeCategoryFilter: null, activeAppFilter: null, activeTimeRange:null });
       };
     }
 
@@ -371,13 +382,13 @@ export function initTimelineStream(containerEl) {
         popoverEl.innerHTML = `
           <div class="popover-menu" style="left: ${popLeft}px; top: ${popTop}px;">
             <div style="font-weight: 600; font-size: 12px; color: var(--text-1); margin-bottom: 4px;">
-              ${proc}
+              ${escapeHtml(proc)}
             </div>
             <div style="font-size: 11px; color: var(--text-2); margin-bottom: 8px; word-break: break-word;">
-              ${title}
+              ${escapeHtml(title)}
             </div>
             <div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-bottom: 8px;">
-              ${time} &bull; ${dur} &bull; ${cat}
+              ${escapeHtml(time)} &bull; ${escapeHtml(dur)} &bull; ${escapeHtml(cat)}
             </div>
             <div style="border-top: 1px solid var(--border-1); padding-top: 6px; display: flex; flex-direction: column; gap: 4px;">
               <div class="popover-menu-item" id="filterByAppBtn">
@@ -388,11 +399,13 @@ export function initTimelineStream(containerEl) {
                 ${renderIcon('activity')}
                 <span>Filter to category "${cat}"</span>
               </div>
+              <button class="popover-menu-item" id="correctSessionBtn" type="button">Correct classification…</button>
             </div>
           </div>
         `;
 
         const filterCatBtn = popoverEl.querySelector('#filterByCatBtn');
+        popoverEl.querySelector('#correctSessionBtn').onclick=()=>{openCorrection(visibleItems[Number(row.dataset.index)],timelineData.date);closePopover();};
         if (filterCatBtn) {
           filterCatBtn.onclick = () => {
             store.setState({ activeCategoryFilter: cat });
@@ -421,7 +434,7 @@ export function initTimelineStream(containerEl) {
       observer = new IntersectionObserver((entries) => {
         if (entries[0].isIntersecting) {
           visibleCount = Math.min(visibleCount + CHUNK_SIZE, filteredItems.length);
-          render(store.getState());
+          render(store.getState(),true);
         }
       });
       observer.observe(sentinel);

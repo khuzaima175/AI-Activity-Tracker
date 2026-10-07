@@ -8,6 +8,9 @@
 data/temp_today.json
 data/temp_today.json.tmp
 data/pending_sync.json
+data/*.sqlite3
+data/*.sqlite3-*
+data/privacy.json
 data/*.pid
 *.pid
 data/archive/*
@@ -25,6 +28,7 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+.test-tmp/
 dist/
 build/
 *.egg-info/
