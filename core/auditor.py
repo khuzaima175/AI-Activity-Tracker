@@ -153,4 +153,6 @@ class DailyAuditor:
             print("[DailyAuditor] Less than 30s of activity tracked today. Skipping audit.")
             return None
 
-        return self.audit_day_data(current_data)
+        # CLI audits have their own storage instance. They must never flush a
+        # stale in-memory snapshot over the daemon's newer capture.
+        return self.audit_day_data(current_data, checkpoint_only=True)

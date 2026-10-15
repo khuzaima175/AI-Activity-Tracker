@@ -2,7 +2,7 @@
 
 A Windows foreground-activity tracker with a local dashboard, computer-session history, and optional Gemini reports. It samples window titles and idle state; it does not record screens or keystrokes.
 
-Updated **2026-10-07**. See [implementation notes](IMPLEMENTATION_NOTES.md) for shipped behavior, [architecture](ARCHITECTURE.md) for internals, and [roadmap](ROADMAP.md) for remaining features.
+Updated **2026-10-15**. See [implementation notes](IMPLEMENTATION_NOTES.md) for shipped behavior, [architecture](ARCHITECTURE.md) for internals, and [roadmap](ROADMAP.md) for remaining features.
 
 ## Dashboard
 
@@ -73,12 +73,18 @@ Secrets, private rules, databases, generated activity reports, and test profiles
 
 Default access remains loopback. HTTP does not encrypt data or pairing credentials: use a trusted LAN or configure HTTPS for untrusted networks. Never put tokens in URLs. Changing the token invalidates paired sessions. LAN access does not provide PWA installation or track phone activity.
 
+## Startup and missing-activity diagnostics
+
+Windows startup uses `launch_tracker.vbs`; `start_tracker.bat` uses the same launcher. Recovery audits run after sampling starts. Older-day capture is archived even if an earlier report already exists; older audit checkpoints cannot replace newer observations. The scheduler waits for its next clock occurrence instead of auditing immediately on every morning boot.
+
+Windowless launches write private rotating diagnostics to `data/runtime.log`, including startup and minute-level tracker health. Check this file if capture stops; a startup shortcut alone is not evidence of successful capture. Restart the tracker to activate these fixes. Missing records cannot be reconstructed from uptime or shutdown timestamps.
+
 ## Verification and limits
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py"
 ```
 
-Latest validation: 93 Python tests, JavaScript syntax checks, and synthetic desktop/mobile interaction checks passed. Power-event mapping and the passive listener lifecycle were tested without sleeping/shutting down the active PC. No real audit was sent during validation.
+Latest validation: 106 Python tests, JavaScript syntax checks, and synthetic desktop/mobile interaction checks passed. Power-event mapping and the passive listener lifecycle were tested without sleeping/shutting down the active PC. No real audit was sent during validation.
 
 Sessions measure observed use, not uptime, screen-on time, or physical sitting. Audio and call-title heuristics can still overcount presence. Trends, heatmaps, a full rule editor, goal alerts, intent sessions, PWA, and local models remain in the roadmap.

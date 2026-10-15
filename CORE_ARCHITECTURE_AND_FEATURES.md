@@ -1,6 +1,6 @@
 # Core modules and feature map
 
-Updated **2026-10-07**. [Architecture](ARCHITECTURE.md) owns defaults/contracts; [implementation notes](IMPLEMENTATION_NOTES.md) describe shipped behavior and limitations.
+Updated **2026-10-15**. [Architecture](ARCHITECTURE.md) owns defaults/contracts; [implementation notes](IMPLEMENTATION_NOTES.md) describe shipped behavior and limitations.
 
 ## Backend ownership
 
@@ -11,6 +11,7 @@ Updated **2026-10-07**. [Architecture](ARCHITECTURE.md) owns defaults/contracts;
 | `core/sensory_engine.py` | Foreground/idle/audio sampling, AFK and power integration |
 | `core/power_events.py` | Passive Windows suspend/resume and confirmed endings |
 | `core/privacy.py` | Exclusion, aliases, protected masks, historical remasking |
+| `core/runtime.py`, `core/snapshots.py` | Private rotating diagnostics and snapshot freshness ordering |
 | `core/storage.py` | Recovery JSON, archives, logical days, UTC intervals |
 | `core/history.py` | SQLite mirror, corrections, rules, goals, power journal |
 | `core/classification.py` | Categories and independent work intent |
@@ -49,7 +50,7 @@ All frontend paths are under `web/static/`.
 
 **Audits:** manual dashboard sending requires an unexpired, single-use preview ID and uses that exact snapshot. It cannot overwrite newer capture. CLI/scheduled audits are separate; configured delivery can send data externally.
 
-**Persistence:** JSON capture plus SQLite mirror, not completed SQLite-only migration. Legacy intervals retain precision limits. Encryption, complete CLI/audit metric parity, and screen-state measurement are not implemented.
+**Persistence:** Previous-day recovery survives audited checkpoints and is archived before reset. Stale audit/import snapshots cannot regress the mirror; CLI audit writes are checkpoint-only. JSON capture plus SQLite mirror, not completed SQLite-only migration. Legacy intervals retain precision limits. Encryption, complete CLI/audit metric parity, and screen-state measurement are not implemented.
 
 ## Development
 

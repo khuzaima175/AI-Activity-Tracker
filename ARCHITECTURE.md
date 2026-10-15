@@ -1,6 +1,6 @@
 # Architecture
 
-Current reference: **2026-10-07**. [Implementation notes](IMPLEMENTATION_NOTES.md) describe behavior; [feature guide](FEATURE_EXPLAINER_AND_LEARNINGS.md) explains dashboard measures.
+Current reference: **2026-10-15**. [Implementation notes](IMPLEMENTATION_NOTES.md) describe behavior; [feature guide](FEATURE_EXPLAINER_AND_LEARNINGS.md) explains dashboard measures.
 
 ## Data flow
 
@@ -36,6 +36,14 @@ Privacy precedence is exclusion, literal custom alias, then protected case-insen
 `core/history.py` mirrors snapshots and indexes intervals in `data/history.sqlite3`. Imports are idempotent and preserve JSON originals. Overrides win over ordered user rules, then built-in classification. Future rules have `effective_from`; history application requires explicit `apply_history`. Corrections cannot recover excluded identities. Goal duplicate protection uses an atomic SQLite transaction.
 
 `core/queries.py` clips normalized intervals; `web/query_params.py` validates scopes. Date, range, category, and app filters intersect. Whole-day goals and full-session boundaries remain independent of exploration.
+
+## Restart and checkpoint safety
+
+Loading a previous-day recovery file keeps the complete snapshot in memory until the capture writer archives it. Audited status is not permission to discard later activity. Active, excluded and power events share rollover; failed archival leaves the prior state intact. Archives use atomic replacement. SQLite compares observation timestamps inside a write transaction and rejects stale snapshots; historical reads choose the freshest available checkpoint. CLI audits never flush their reader snapshot over live capture.
+
+Sampling starts before background recovery/provider calls and web startup. A held sidecar lock prevents concurrent capture writers; PID/process checks resolve this project's entry point, excluding unrelated main.py programs and read-only CLI modes. If a web port is occupied while capture ownership was acquired, that process keeps sampling. The configured report clock advances to its next occurrence at startup, while day-change handles cutoff-aligned reports.
+
+`core/runtime.py` captures windowless startup/output/errors in ignored rotating logs and records minute-level capture health. Resume handling clears suspension even if event persistence fails. This adds evidence for future failures; it is not an external supervisor capable of restarting a terminated process.
 
 ## Computer sessions
 

@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
 from core.classification import categorize_activity
+from core.snapshots import snapshot_order
 
 
 class HistoryStore:
@@ -48,6 +49,10 @@ class HistoryStore:
     def save_day(self, data):
         data = self.identified(data)
         with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            previous = db.execute('SELECT snapshot FROM days WHERE date=?', (data['date'],)).fetchone()
+            if previous and snapshot_order(json.loads(previous[0])) > snapshot_order(data):
+                return
             db.execute('INSERT INTO days VALUES(?,?) ON CONFLICT(date) DO UPDATE SET snapshot=excluded.snapshot',
                        (data['date'],json.dumps(data,ensure_ascii=False)))
             db.execute('DELETE FROM intervals WHERE date=?',(data['date'],))

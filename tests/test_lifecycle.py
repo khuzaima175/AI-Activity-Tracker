@@ -14,6 +14,7 @@ class TestLifecycle(unittest.TestCase):
         self.pid_file = Path(self.temp_dir.name) / "tracker.pid"
 
     def tearDown(self):
+        release_pid_lock(self.pid_file)
         self.temp_dir.cleanup()
 
     def test_acquire_and_release_pid_lock(self):

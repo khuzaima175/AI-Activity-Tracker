@@ -25,6 +25,7 @@ from core.storage import ActivityStorage, get_logical_date
 from core.sessions import compute_sessions, normalize_intervals
 from core.classification import categorize_activity as _categorize_activity
 from core.queries import scope_data
+from core.snapshots import snapshot_order
 from web.schemas.timeline import (
     ActiveWindowSchema,
     AuditResponseSchema,
@@ -173,14 +174,16 @@ class TimelineService:
         if target_date in (current_today, "today"):
             return self.read_temp_today_resilient()
 
-        # Check archive
+        # An audit archive can lag behind capture. Compare it with the guarded
+        # SQLite mirror instead of replacing the newer history on web startup.
+        candidates = []
         archive_path = self.archive_folder / f"activity_{target_date}.json"
         if archive_path.exists():
             try:
                 with open(archive_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, dict):
-                        return self.history.apply(data)
+                        candidates.append(data)
             except Exception:
                 pass
 
@@ -191,12 +194,14 @@ class TimelineService:
                 with open(raw_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, dict):
-                        return self.history.apply(data)
+                        candidates.append(data)
             except Exception:
                 pass
 
         snapshot = self.history.read_day(target_date)
-        return self.history.apply(snapshot) if snapshot else None
+        if snapshot:
+            candidates.append(snapshot)
+        return self.history.apply(max(candidates, key=snapshot_order)) if candidates else None
 
     def get_status_payload(
         self,

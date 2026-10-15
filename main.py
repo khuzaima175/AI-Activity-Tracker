@@ -11,7 +11,7 @@ Supports:
 """
 
 import argparse
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 import os
 from pathlib import Path
 import re
@@ -22,6 +22,13 @@ import threading
 import time
 from typing import Optional
 import webbrowser
+
+if __name__ == '__main__':
+    # Install before optional/core imports: pythonw otherwise drops import and
+    # sampling failures into os.devnull with no evidence of why capture stopped.
+    from core.runtime import configure_runtime_logging
+    configure_runtime_logging(Path(__file__).resolve().parent)
+    print(f'[Startup] pid={os.getpid()} interpreter={sys.executable}')
 
 # Ensure Windows console / pythonw handles standard streams gracefully
 if sys.stdout is None:
@@ -47,22 +54,43 @@ from core.auditor import DailyAuditor
 from core.delivery import DeliveryDispatcher
 
 
-def handle_previous_day_recovery(config: AppConfig, storage: ActivityStorage, auditor: DailyAuditor, dispatcher: DeliveryDispatcher):
+def handle_previous_day_recovery(config: AppConfig, storage: ActivityStorage, auditor: DailyAuditor, dispatcher: DeliveryDispatcher, previous_data=None):
     """Next-Boot Recovery Pattern: Audit yesterday's data if interrupted by power cut or shutdown."""
     if not config.schedule.auto_audit_yesterday_on_startup:
         return
 
-    prev_data = storage.check_for_unaudited_previous_day()
+    prev_data = previous_data if previous_data is not None else storage.check_for_unaudited_previous_day()
     if prev_data:
         p_date = prev_data.get("date", "yesterday")
         print(f"[Recovery] Found un-audited activity from {p_date} (e.g. from previous shutdown).")
         print(f"[Recovery] Generating audit now...")
         try:
-            result = auditor.audit_day_data(prev_data)
+            result = auditor.audit_day_data(prev_data, checkpoint_only=True)
             dispatcher.dispatch(result)
             print(f"[Recovery] Successfully audited and archived {p_date}!")
         except Exception as e:
             print(f"[Recovery] Error auditing previous day data: {e}. Raw activity remains safely preserved in data/archive/.")
+
+
+def start_previous_day_recovery(config, storage, auditor, dispatcher):
+    """Snapshot locally, then keep network/retry work off the capture startup path."""
+    if not config.schedule.auto_audit_yesterday_on_startup:
+        return None
+    previous = storage.check_for_unaudited_previous_day()
+    if not previous:
+        return None
+    worker = threading.Thread(target=handle_previous_day_recovery,
+        args=(config, storage, auditor, dispatcher, previous),
+        name='StartupRecoveryAudit', daemon=True)
+    worker.start()
+    return worker
+
+
+def next_report_time(now, time_string):
+    """Next clock occurrence, never an immediate catch-up audit on every boot."""
+    hour, minute = map(int, time_string.split(':'))
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return target if target > now else target + timedelta(days=1)
 
 
 def _clean_window_title(title: str, proc_name: str) -> str:
@@ -430,10 +458,33 @@ def test_delivery(config: AppConfig, dispatcher: DeliveryDispatcher):
     print(f"[Delivery Test] Finished: {statuses}")
 
 
+_pid_lock_handles = {}
+
+
+def _is_this_tracker_process(process):
+    """Scope single-instance checks to this entry point, not arbitrary main.py."""
+    args = process.cmdline()
+    if any(flag in args for flag in ('--status', '--yesterday', '--hours', '--test-delivery', '--audit-now')):
+        return False
+    script = Path(__file__).resolve()
+    for arg in args[1:]:
+        if Path(arg).name.casefold() != 'main.py':
+            continue
+        candidate = Path(arg)
+        if not candidate.is_absolute():
+            candidate = Path(process.cwd()) / candidate
+        if candidate.resolve() == script:
+            return True
+    return False
+
+
 def acquire_pid_lock(pid_file: Path, check_process_table: bool = True) -> bool:
     """Ensure a single running daemon instance using PID file and process table scan."""
     import psutil
     current_pid = os.getpid()
+    key = str(pid_file.resolve())
+    if key in _pid_lock_handles:
+        return True
 
     # 1. Check existing PID file
     if pid_file.exists():
@@ -443,8 +494,7 @@ def acquire_pid_lock(pid_file: Path, check_process_table: bool = True) -> bool:
             if psutil.pid_exists(old_pid) and old_pid != current_pid:
                 try:
                     proc = psutil.Process(old_pid)
-                    cmdline = " ".join(proc.cmdline())
-                    if "main.py" in cmdline:
+                    if _is_this_tracker_process(proc):
                         return False
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     pass
@@ -459,24 +509,41 @@ def acquire_pid_lock(pid_file: Path, check_process_table: bool = True) -> bool:
                     p_name = (p.info["name"] or "").lower()
                     if not p_name.startswith("python"):
                         continue
-                    cmdline_str = " ".join(p.info["cmdline"])
                     # Match daemon or tray instances of this project
-                    if "main.py" in cmdline_str and not any(flag in cmdline_str for flag in ("--status", "--yesterday", "--hours", "--test-delivery", "--audit-now")):
+                    if _is_this_tracker_process(p):
                         return False
         except Exception:
             pass
 
     try:
         pid_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(pid_file, "w", encoding="utf-8") as f:
-            f.write(str(current_pid))
-    except Exception:
-        pass
+        # Lock a sidecar: a Windows byte lock on tracker.pid itself prevents
+        # status/stop tools from reading the PID while capture is running.
+        handle = open(pid_file.with_suffix(pid_file.suffix + '.lock'), 'a+b')
+        try:
+            handle.seek(0)
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            pid_file.write_text(str(current_pid), encoding='utf-8')
+        except Exception:
+            handle.close()
+            return False
+        _pid_lock_handles[key] = handle
+    except OSError as error:
+        print(f'[Startup] Cannot acquire tracker lock: {type(error).__name__}')
+        return False
     return True
 
 
 def release_pid_lock(pid_file: Path):
     """Remove PID file on clean exit."""
+    handle = _pid_lock_handles.pop(str(pid_file.resolve()), None)
+    if handle:
+        handle.close()
     if pid_file.exists():
         try:
             with open(pid_file, "r", encoding="utf-8") as f:
@@ -564,7 +631,7 @@ def main():
         is_tracking = False
         sensory = None
         if acquire_pid_lock(pid_file):
-            handle_previous_day_recovery(config, storage, auditor, dispatcher)
+            # Capture starts before recovery can contact any external service.
 
             def on_day_change(yesterday_str: str):
                 try:
@@ -578,6 +645,7 @@ def main():
             sensory = SensoryEngine(config, storage, on_day_change=on_day_change)
             setup_fast_shutdown_handler(sensory, storage, pid_file=pid_file)
             sensory.start(background=True)
+            start_previous_day_recovery(config, storage, auditor, dispatcher)
             is_tracking = True
             print(f"🚀 Sensory Tracking Engine active in background (saving to {config.storage.temp_file_path})")
         else:
@@ -599,6 +667,18 @@ def main():
                 webbrowser.open(f"http://{config.web.host}:{config.web.port}")
             except Exception:
                 pass
+            if is_tracking and sensory:
+                # A separate dashboard may own the port without owning capture.
+                # Keep this newly started tracker alive instead of exiting after
+                # five seconds and silently abandoning its daemon thread.
+                try:
+                    while True:
+                        time.sleep(5)
+                except KeyboardInterrupt:
+                    pass
+                finally:
+                    sensory.stop()
+                    release_pid_lock(pid_file)
             return
 
         print(f"🌐 Launching Silent AI Daily Auditor Web Dashboard on http://{config.web.host}:{config.web.port} ...")
@@ -660,7 +740,7 @@ def main():
         return
 
     # Check Next-Boot Recovery for interrupted sessions from previous day
-    handle_previous_day_recovery(config, storage, auditor, dispatcher)
+    # Recovery is launched after sampling, never before it.
 
     # Initialize sensory engine with day change handler
     def on_day_change(yesterday_str: str):
@@ -682,6 +762,8 @@ def main():
 
     sensory = SensoryEngine(config, storage, on_day_change=on_day_change)
     setup_fast_shutdown_handler(sensory, storage, pid_file=pid_file)
+    sensory.start(background=True)
+    start_previous_day_recovery(config, storage, auditor, dispatcher)
 
     print("=" * 60)
     print("🚀 The Silent AI Daily Auditor started")
@@ -715,29 +797,28 @@ def main():
         web_thread.start()
 
         if getattr(config.web, "auto_open_browser", False):
-            import webbrowser
             webbrowser.open(f"http://{config.web.host}:{config.web.port}")
 
-    # Track scheduled report trigger for today
-    auto_report_done_today = False
+    # Start at the next scheduled occurrence. Previous-day recovery owns missed
+    # reports; >=04:00 must not audit a freshly booted day after just 30 seconds.
+    report_due = next_report_time(datetime.now(), config.schedule.auto_report_time)
 
     def check_scheduled_report():
-        nonlocal auto_report_done_today
-        target_time_str = config.schedule.auto_report_time  # "21:00"
-        now_time_str = datetime.now().strftime("%H:%M")
-
-        if now_time_str >= target_time_str:
-            if not auto_report_done_today:
-                print(f"\n[Schedule] Target report time ({target_time_str}) reached. Auditing day...")
-                try:
-                    result = auditor.audit_current_day()
-                    if result:
-                        dispatcher.dispatch(result)
-                        auto_report_done_today = True
-                except Exception as e:
-                    print(f"[Schedule] Audit error: {e}")
-        else:
-            auto_report_done_today = False
+        nonlocal report_due
+        now = datetime.now()
+        if now < report_due:
+            return
+        report_due = next_report_time(now, config.schedule.auto_report_time)
+        cutoff_time = f'{config.schedule.day_boundary_cutoff_hour:02d}:00'
+        if config.schedule.auto_report_time == cutoff_time:
+            return  # The day-change callback audits the concluded logical day.
+        print(f'\n[Schedule] Target report time reached. Auditing current day...')
+        try:
+            result = auditor.audit_current_day()
+            if result:
+                dispatcher.dispatch(result)
+        except Exception as error:
+            print(f'[Schedule] Audit error: {error}')
 
     def _schedule_loop():
         while True:

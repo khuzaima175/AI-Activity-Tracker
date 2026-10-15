@@ -12,12 +12,14 @@ data/*.sqlite3
 data/*.sqlite3-*
 data/privacy.json
 data/*.pid
+data/*.pid.lock
 *.pid
 data/archive/*
 !data/archive/.gitkeep
 daily_logs/*
 !daily_logs/.gitkeep
 *.log
+*.log.[0-9]*
 pythonw_err.log
 
 # Python cache & build artifacts

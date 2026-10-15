@@ -10,7 +10,7 @@ import threading
 def power_event_for_message(message, wparam, lparam):
     """Pure mapping; cancelled shutdowns and app-only restarts are not power ends."""
     if message == 0x0218:  # WM_POWERBROADCAST
-        return {0x0004:'suspend',0x0012:'resume',0x0006:'resume'}.get(wparam)
+        return {0x0004:'suspend',0x0012:'resume',0x0006:'resume',0x0007:'resume'}.get(wparam)
     if message == 0x0016 and wparam:  # WM_ENDSESSION
         if lparam & 0x0001:  # ENDSESSION_CLOSEAPP is Restart Manager, not PC off
             return None
@@ -41,7 +41,8 @@ class PowerEventMonitor:
             event=power_event_for_message(message,wparam,lparam)
             if event:
                 try:self.callback(event)
-                except Exception:pass  # No exceptions may escape the Windows callback.
+                except Exception as error:
+                    print(f'[Power monitor] {event} persistence failed: {type(error).__name__}')
                 return 1 if message == win32con.WM_POWERBROADCAST else 0
             if message == win32con.WM_CLOSE:
                 win32gui.DestroyWindow(hwnd)

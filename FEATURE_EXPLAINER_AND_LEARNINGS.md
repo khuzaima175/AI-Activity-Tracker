@@ -1,6 +1,6 @@
 # Reading and managing your activity
 
-Updated **2026-10-07**. [Architecture](ARCHITECTURE.md) contains technical defaults and contracts.
+Updated **2026-10-15**. [Architecture](ARCHITECTURE.md) contains technical defaults and contracts.
 
 ## Current session versus daily time
 
@@ -52,6 +52,12 @@ Exclusions store anonymous continuity without title/app identity. Private aliase
 Audit now previews the masked prompt, provider, and destinations. Sending consumes the prepared snapshot; expired previews need refreshing. Scheduled/CLI audits have separate workflows. Optional cloud services receive data when enabled, and local storage is not application-encrypted.
 
 Audio relaxation requires matching foreground-process playback but cannot prove presence or identify a browser tab. Call titles are also heuristic. Correct uncertain classifications rather than treating activity logs as proof of attention.
+
+## If activity is missing
+
+The October 15 fixes preserve activity added after an earlier audit when the PC starts on the next logical day. Startup audits run after capture begins, and scheduled audits wait for the next clock occurrence. Older report checkpoints no longer take precedence over newer history.
+
+Restart the running tracker to use these changes. Private `data/runtime.log` records startup and periodic capture health for future diagnosis. A process or startup shortcut does not prove that every interval was observed. Windows power events can confirm a PC-running window but cannot recover app/title activity that was never saved or was previously overwritten.
 
 ## Lessons in this release
 

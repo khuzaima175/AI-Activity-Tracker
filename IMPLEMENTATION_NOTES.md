@@ -1,6 +1,6 @@
 # Current dashboard behavior
 
-Updated **2026-10-07**.
+Updated **2026-10-15**.
 
 This is the current behavior reference. ROADMAP.md tracks the broader plan; older architecture/changelog examples describe prior versions.
 
@@ -23,6 +23,15 @@ This is the current behavior reference. ROADMAP.md tracks the broader plan; olde
 - Audit now first shows the masked prompt and report destinations. Preview tokens expire after three minutes and are single use. Generation uses exactly that previewed snapshot. Manual audits write a checkpoint without overwriting newer live capture.
 - Audio relaxation requires audio from the same foreground process. A paused media title alone no longer extends idle. Meeting mode requires a call-specific title; this is still a heuristic, not guaranteed presence or native call telemetry. Browser-process audio cannot identify which tab is playing.
 - Excluded active samples store anonymous continuity without app/title details or application totals. These samples no longer become false sleep gaps. New activity intervals include stable IDs and UTC endpoints; AFK reassignment adjusts UTC endpoints.
+
+## Capture reliability fixes — 2026-10-15
+
+- Opening a previous-day recovery file preserves its full contents, even when an earlier audit marked it complete. The capture writer archives the latest snapshot before rolling over; active, excluded and power-event paths share that behavior. Archive failure does not reset the previous day.
+- SQLite refuses older snapshots, and historical reads compare archive/mirror freshness. Audit checkpoints cannot regress newer observations. CLI audits use checkpoint-only writes and cannot replace the daemon's live JSON.
+- Startup recovery runs in a background worker after capture starts. Provider calls/retries no longer delay sampling. Scheduled reports wait for the next configured clock occurrence; booting after 04:00 no longer audits a new day after only 30 seconds. At a cutoff-aligned schedule the day-change callback owns the concluded-day report.
+- Single-instance enforcement uses a held file lock plus project-scoped process checks. Another project's main.py cannot block this tracker. A busy web port does not make a newly started capture process exit.
+- Resume persistence failures cannot leave capture suspended; the additional Windows resume message is recognized. Windowless launches record rotating private diagnostics under data/runtime.log, including startup and minute-level capture health. Actual foreground titles are not added to the health line; ordinary application output/errors can still contain private information.
+- Changes apply after restarting the running tracker. They prevent recurrence; missing historical observations cannot be inferred from power-event timestamps alone.
 
 ## Storage and migration
 
@@ -49,7 +58,7 @@ Default sampling is 5 seconds. Standard idle is configurable (default 180 second
 
 Run `python -m unittest discover -s tests -q`. Tests isolate capture data and mock report destinations. On this Windows setup, asyncio/API tests require execution outside the restrictive sandbox; temporary test files can be placed under `.test-tmp` by setting TEMP/TMP.
 
-Desktop and 390px mobile layouts were rendered with an isolated headless browser and synthetic logs. Checks cover the original dashboard interactions plus the live seconds counter, Sessions tab, all-day/selected-day history, continued live timing while reviewing yesterday, and goal creation/editing. The Windows listener starts and stops in a passive test, and notification mapping, short sleep/shutdown boundaries, and cross-day continuity have synthetic regression tests. No actual shutdown/sleep was triggered and no real audit was transmitted. The Python suite passed 93 tests; rerun it for the current count after future changes.
+Desktop and 390px mobile layouts were rendered with an isolated headless browser and synthetic logs. Checks cover the original dashboard interactions plus the live seconds counter, Sessions tab, all-day/selected-day history, continued live timing while reviewing yesterday, and goal creation/editing. The Windows listener starts and stops in a passive test, and notification mapping, short sleep/shutdown boundaries, and cross-day continuity have synthetic regression tests. No actual shutdown/sleep was triggered and no real audit was transmitted. The 2026-10-07 suite passed 93 tests. The 2026-10-15 reliability suite passed 106 tests, including restart preservation, stale checkpoints, blocked recovery, simultaneous process locking and busy-port startup. Rerun after future changes.
 
 ## Updating and operating
 

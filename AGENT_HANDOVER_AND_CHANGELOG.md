@@ -8,13 +8,43 @@
 
 ---
 
-## Current handover — 2026-10-07
+## Current handover — 2026-10-15
 
 Windows tracker with FastAPI, plain JavaScript/CSS, SSE, JSON recovery/archive capture and a SQLite history mirror. Optional Gemini/delivery/Supabase can send data externally. No screen recording or keylogging; CPU/battery performance is not quantitatively benchmarked here.
 
 Read [IMPLEMENTATION_NOTES.md](IMPLEMENTATION_NOTES.md) for shipped behavior, [ARCHITECTURE.md](ARCHITECTURE.md) for defaults/contracts, and [ROADMAP.md](ROADMAP.md) for partial/planned milestones. All frontend modules are under `web/static/`. Keep private rules, secrets, generated reports and test profiles out of commits.
 
 ## 🛠️ Detailed Changelog & Bug Fix History
+
+### [2026-10-15] — Preserve overnight capture and diagnose silent startup failures
+
+**Problem/Goal:** Investigate missing sessions and near-empty saved days. A previous-day file marked audited was discarded on startup even when newer activity had been added after its audit checkpoint. Older imports/audits could regress history; recovery blocked sampling; scheduled audits ran immediately after morning startup; process checks matched unrelated main.py programs; a busy dashboard port could end a newly started tracker; resume persistence errors could leave sampling suspended.
+
+**How It Was Solved:** Preserve recovery until writer-controlled archival/rollover; use atomic archives and transactional snapshot freshness guards; choose freshest historical data; make CLI audits checkpoint-only; run recovery after sampling in a background worker; schedule the next clock occurrence; hold a sidecar capture lock with project-scoped PID checks; keep capture alive when the web port is occupied; clear suspended state in resume cleanup; add private rotating startup/error/health logs and route the tracker batch file through the standard launcher.
+
+**Validation:** 106 isolated Python tests passed, including 13 new reliability regressions and a real two-process lock check. Power and provider behavior is synthetic/mocked; no real shutdown, sleep or audit transmission was performed. The currently running tracker needs a restart to load these changes. Missing historic observations were not invented or rewritten.
+
+**Files Modified/Added:**
+
+- `.gitignore`
+- `ARCHITECTURE.md`
+- `CORE_ARCHITECTURE_AND_FEATURES.md`
+- `FEATURE_EXPLAINER_AND_LEARNINGS.md`
+- `IMPLEMENTATION_NOTES.md`
+- `README.md`
+- `ROADMAP.md`
+- `core/auditor.py`
+- `core/history.py`
+- `core/power_events.py`
+- `core/runtime.py`
+- `core/sensory_engine.py`
+- `core/snapshots.py`
+- `core/storage.py`
+- `main.py`
+- `start_tracker.bat`
+- `tests/test_capture_reliability.py`
+- `tests/test_lifecycle.py`
+- `web/services/timeline_service.py`
 
 ### [2026-10-07] — Live computer sessions, dashboard accuracy, controls and documentation
 
@@ -370,7 +400,8 @@ The following dated entries describe their original releases. Their thresholds, 
 | Ribbon, shared scope and layout | API clipping tests, desktop and 390px synthetic interaction checks | Trends, separate lanes and treemap pending |
 | Audit preview/checkpoint | Mocked snapshot/expiry/concurrent capture tests | Scheduled/CLI flows separate; no real provider/delivery validation |
 | LAN access and privacy | Authentication/origin/masking tests; targeted 40-commit scan | HTTP unencrypted; scan is bounded, not exhaustive |
-| Python / JavaScript | 93 tests and syntax checks passed for this release | Rerun after future changes; count is a dated result |
+| Python / JavaScript | 106 Python tests passed on 2026-10-15; prior frontend syntax checks passed | Rerun after future changes; count is a dated result |
+| Startup / recovery integrity | Overnight reload, stale checkpoint, background recovery, schedule, busy-port and atomic lock regression tests | Restart required; no external process supervisor or physical boot test |
 
 ## Known operational details
 

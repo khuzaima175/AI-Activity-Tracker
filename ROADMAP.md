@@ -1,6 +1,6 @@
 # Dashboard improvement plan
 
-Updated **2026-10-07**. Status: core dashboard release implemented; broader roadmap in progress. See [IMPLEMENTATION_NOTES.md](IMPLEMENTATION_NOTES.md) for shipped behavior and limitations.
+Updated **2026-10-15**. Status: core dashboard release implemented; broader roadmap in progress. See [IMPLEMENTATION_NOTES.md](IMPLEMENTATION_NOTES.md) for shipped behavior and limitations.
 
 First implementation batch includes dashboard trust fixes, timestamped capture and anonymous exclusion continuity, LAN authentication, SQLite history mirroring, corrections/future rules, shared range filtering, observed sessions, basic goals/budgets, snapshot-bound audit previews, command palette, themes, and accents. Capture still uses JSON for recovery; the full roadmap below is not yet complete.
 
@@ -24,6 +24,10 @@ Updated to include tracking/security risk verification and Computer Sessions. Co
 | Local models, retention, encryption, integrations | Planned | Separate opt-in designs and validation |
 
 The detailed sections below combine shipped foundations with remaining acceptance criteria. They describe the complete milestone, not a claim that every item is finished. [Implementation notes](IMPLEMENTATION_NOTES.md) are the current behavior reference.
+
+## Reliability follow-up — 2026-10-15
+
+Implemented regression fixes for post-audit overnight loss, stale history/checkpoint replacement, synchronous recovery at startup, project-scoped atomic capture locking, busy-web-port exits, and failed resume persistence. Private rotating runtime logs now expose startup and minute-level capture health. Existing missing data is not fabricated. Physical reboot/suspend validation and an external restart supervisor remain separate follow-up work.
 
 ## Product and metric decisions
 

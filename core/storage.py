@@ -15,6 +15,7 @@ import threading
 import uuid
 from typing import Any, Dict, List, Optional
 from core.config import StorageConfig
+from core.snapshots import snapshot_order
 
 
 def get_logical_date(now: Optional[datetime] = None, cutoff_hour: int = 4) -> str:
@@ -85,12 +86,50 @@ class ActivityStorage:
                 with open(self.temp_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, dict) and "date" in data:
-                        if data["date"] == self._get_today_str():
-                            return data
+                        # Keep the last capture, including an already-audited day.
+                        # Only the capture writer rolls it over after archiving it.
+                        return data
             except Exception as e:
                 print(f"[Storage] Warning: Failed to read existing temp file ({e}). Starting fresh.")
 
         return self._default_schema()
+
+    def _write_archive(self, data):
+        """Write a non-regressing checkpoint without modifying live capture."""
+        target = copy.deepcopy(data)
+        archive_path = self.archive_folder / f"activity_{target['date']}.json"
+        # The transactional mirror arbitrates checkpoints from other processes.
+        self.history.save_day(target)
+        mirrored = self.history.read_day(target['date'])
+        if mirrored and snapshot_order(mirrored) > snapshot_order(target):
+            target = mirrored
+        if archive_path.exists():
+            with archive_path.open(encoding='utf-8') as handle:
+                previous = json.load(handle)
+            if snapshot_order(previous) > snapshot_order(target):
+                target = previous
+        swap = archive_path.with_name(f'{archive_path.name}.{uuid.uuid4().hex}.tmp')
+        try:
+            with swap.open('w', encoding='utf-8') as handle:
+                json.dump(target, handle, indent=2, ensure_ascii=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(swap, archive_path)
+        finally:
+            swap.unlink(missing_ok=True)
+        self.history.save_day(target)
+        return archive_path
+
+    def _rollover_if_needed(self):
+        today = self._get_today_str()
+        if self.current_data['date'] == today:
+            return
+        # Fail without resetting if persistence fails. A previous audit is only
+        # a checkpoint; it does not mean subsequent capture can be discarded.
+        self._write_archive(self.current_data)
+        self.current_data = self._default_schema(today)
+        self._force_new_block = True
+        self._dirty = True
 
     def reload(self) -> Dict[str, Any]:
         """Reload the latest data from the temp file on disk into memory."""
@@ -121,6 +160,8 @@ class ActivityStorage:
                     file_date = data.get("date")
                     today_str = self._get_today_str()
                     is_audited = data.get("audited", False)
+                    if data.get('audited_tracked_seconds') is not None:
+                        is_audited = is_audited and data.get('total_tracked_seconds', 0) <= data['audited_tracked_seconds']
                     total_time = data.get("total_tracked_seconds", 0)
 
                     if file_date and file_date != today_str and not is_audited and total_time > 60:
@@ -153,19 +194,7 @@ class ActivityStorage:
             now_utc = datetime.now(timezone.utc)
             today_str = self._get_today_str()
 
-            # Self-healing day transition check while running continuously overnight
-            if self.current_data["date"] != today_str:
-                prev_date = self.current_data.get("date")
-                prev_time = self.current_data.get("total_tracked_seconds", 0)
-                if prev_date and prev_time > 0:
-                    try:
-                        self.archive_day(copy.deepcopy(self.current_data))
-                        print(f"[Storage] Automatically archived concluded day {prev_date} on midnight rollover.")
-                    except Exception as err:
-                        print(f"[Storage] Warning auto-archiving on midnight rollover: {err}")
-                self.current_data = self._default_schema(today_str)
-                self._dirty = True
-                self.flush()
+            self._rollover_if_needed()
 
             # Check for unmonitored wall-clock gap (e.g. system sleep or tracker restart)
             last_up_utc = self.current_data.get("last_updated_utc")
@@ -293,6 +322,7 @@ class ActivityStorage:
         It never contributes to tracked, active, or application totals.
         """
         with self._lock:
+            self._rollover_if_needed()
             now = datetime.now(timezone.utc)
             blocks = self.current_data.setdefault("timeline_blocks", [])
             if blocks and blocks[-1].get("state") == "excluded" and not self._force_new_block:
@@ -316,6 +346,7 @@ class ActivityStorage:
         if kind not in ('suspend','resume','shutdown','logoff'):
             raise ValueError('Unsupported power event')
         with self._lock:
+            self._rollover_if_needed()
             event={'kind':kind,'timestamp_utc':datetime.now(timezone.utc).isoformat()}
             self.current_data.setdefault('power_events',[]).append(event)
             self._force_new_block=True
@@ -448,19 +479,14 @@ class ActivityStorage:
         If archiving a concluded day (past date or midnight rollover), archives and resets.
         """
         with self._lock:
-            target_data = data or copy.deepcopy(self.current_data)
+            target_data = copy.deepcopy(data if data is not None else self.current_data)
             day_date = target_data.get("date", self._get_today_str())
             today_str = self._get_today_str()
             archive_path = self.archive_folder / f"activity_{day_date}.json"
 
             target_data["audited"] = True
-            try:
-                with open(archive_path, "w", encoding="utf-8") as f:
-                    json.dump(target_data, f, indent=2, ensure_ascii=False)
-                if day_date != today_str:
-                    self.history.save_day(target_data)
-            except Exception as e:
-                print(f"[Storage] Error writing archive file {archive_path}: {e}")
+            target_data['audited_tracked_seconds'] = target_data.get('total_tracked_seconds', 0)
+            archive_path = self._write_archive(target_data)
 
             if checkpoint_only:
                 return archive_path
@@ -475,6 +501,7 @@ class ActivityStorage:
                     # In-progress day checkpoint (e.g. 21:00 auto-audit):
                     # Mark audited=True so we know an audit occurred, but PRESERVE tracking!
                     self.current_data["audited"] = True
+                    self.current_data['audited_tracked_seconds'] = target_data['audited_tracked_seconds']
                     self._dirty = True
                     self.flush()
 

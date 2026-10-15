@@ -142,14 +142,16 @@ class SensoryEngine:
         self._power_monitor = PowerEventMonitor(self._on_power_event)
 
     def _on_power_event(self, kind):
-        self._suspended=True
-        self.storage.record_power_event(kind)
-        if kind == 'resume':
-            # Never turn a short sleep into an active sample of the same app.
-            self.last_tick_monotonic=time.monotonic()
-            self.last_tick_time=self.last_tick_monotonic
-            self._was_afk=False
-            self._suspended=False
+        self._suspended = True
+        try:
+            self.storage.record_power_event(kind)
+        finally:
+            if kind == 'resume':
+                # Resume capture even if persisting the notification failed.
+                self.last_tick_monotonic=time.monotonic()
+                self.last_tick_time=self.last_tick_monotonic
+                self._was_afk=False
+                self._suspended=False
 
     TITLE_CONFIRMED_PROCESSES = {"slack.exe", "slack"}
 
@@ -340,6 +342,7 @@ class SensoryEngine:
         self.last_tick_monotonic = time.monotonic()
         self.last_tick_time = self.last_tick_monotonic
         last_date_checked = self.storage._get_today_str()
+        last_health_log = time.monotonic()
 
         while self._running:
             time.sleep(self.config.tracker.tick_interval_seconds)
@@ -367,6 +370,10 @@ class SensoryEngine:
 
                 if not self._paused and not self._suspended:
                     self.tick()
+                if time.monotonic() - last_health_log >= 60:
+                    print(f'[Tracker health] paused={self._paused} suspended={self._suspended} '
+                          f'last_capture={self.storage.current_data.get("last_updated_utc")}')
+                    last_health_log = time.monotonic()
 
             except Exception as e:
                 print(f"[SensoryEngine] Error during tick: {e}")
