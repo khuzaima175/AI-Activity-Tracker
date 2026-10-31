@@ -47,3 +47,7 @@ env/
 *.swo
 Thumbs.db
 Desktop.ini
+
+# AI Agent scaffolding and session transcripts
+.agents/
+PROJECT_EXPLAINER_COMPLETE_SESSION.md

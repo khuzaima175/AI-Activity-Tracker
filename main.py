@@ -24,11 +24,15 @@ from typing import Optional
 import webbrowser
 
 if __name__ == '__main__':
-    # Install before optional/core imports: pythonw otherwise drops import and
-    # sampling failures into os.devnull with no evidence of why capture stopped.
-    from core.runtime import configure_runtime_logging
-    configure_runtime_logging(Path(__file__).resolve().parent)
-    print(f'[Startup] pid={os.getpid()} interpreter={sys.executable}')
+    # Install before optional/core imports for daemon/web/audit runs: pythonw
+    # otherwise drops import and sampling failures into os.devnull with no evidence
+    # of why capture stopped. Skip for read-only CLI inspection (--status/--watch)
+    # to avoid spamming runtime.log and Windows file-lock contention.
+    _cli_inspect_flags = {'--status', '--yesterday', '--watch', '-w', '--help', '-h'}
+    if not any(arg in _cli_inspect_flags for arg in sys.argv[1:]):
+        from core.runtime import configure_runtime_logging
+        configure_runtime_logging(Path(__file__).resolve().parent)
+        print(f'[Startup] pid={os.getpid()} interpreter={sys.executable}')
 
 # Ensure Windows console / pythonw handles standard streams gracefully
 if sys.stdout is None:
@@ -682,6 +686,8 @@ def main():
             return
 
         print(f"🌐 Launching Silent AI Daily Auditor Web Dashboard on http://{config.web.host}:{config.web.port} ...")
+        from web.services.timeline_service import init_timeline_service
+        init_timeline_service(config=config, storage=storage)
         app_inst = create_app(config)
         try:
             uvicorn.run(app_inst, host=config.web.host, port=config.web.port, log_level="info")
@@ -778,6 +784,8 @@ def main():
     if getattr(config.web, "enabled", True):
         import uvicorn
         from web.app import create_app
+        from web.services.timeline_service import init_timeline_service
+        init_timeline_service(config=config, storage=storage)
 
         def _run_web():
             try:
@@ -834,9 +842,6 @@ def main():
         try:
             from core.tray import SystemTrayApp
 
-            # Start sensory engine on background daemon thread (Pro-Tip #3)
-            sensory.start(background=True)
-
             def toggle_pause() -> bool:
                 if sensory.is_paused():
                     sensory.resume()
@@ -891,8 +896,6 @@ def main():
             print(f"[Warning] Tray dependencies not fully available ({e}). Falling back to headless daemon.")
 
     # Mode B: Headless background daemon
-    sensory.start(background=True)
-
     try:
         while True:
             time.sleep(5)

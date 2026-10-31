@@ -315,7 +315,7 @@ class ActivityStorage:
             if force_flush or (now_local.timestamp() - self._last_flush_time >= 5):
                 self.flush()
 
-    def record_excluded(self, duration_seconds: int) -> None:
+    def record_excluded(self, duration_seconds: int, force_flush: bool = False) -> None:
         """Persist anonymous continuity without retaining excluded app/title data.
 
         The interval breaks app merging and prevents exclusions being called sleep.
@@ -340,7 +340,8 @@ class ActivityStorage:
             self.current_data["last_updated_utc"] = now.isoformat()
             self._dirty = True
             self._force_new_block=False
-            self.flush()
+            if force_flush or (datetime.now().timestamp() - self._last_flush_time >= 5):
+                self.flush()
 
     def record_power_event(self, kind: str) -> None:
         if kind not in ('suspend','resume','shutdown','logoff'):

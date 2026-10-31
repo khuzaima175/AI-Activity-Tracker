@@ -186,6 +186,110 @@ class TestWebApi(unittest.TestCase):
             self.assertEqual(queued[0]["type"], "macro_sessions")
             self.assertEqual(len(queued[0]["payload"]["records"]), 1)
 
+    def test_timeline_merges_identified_blocks_and_compacts_transient_browser_noise(self):
+        self.storage.current_data["timeline_blocks"] = [
+            {
+                "id": "b1",
+                "start": "17:24",
+                "end": "17:24",
+                "start_utc": "2026-10-29T12:24:12+00:00",
+                "end_utc": "2026-10-29T12:24:15+00:00",
+                "process": "Excluded",
+                "title": "Excluded activity",
+                "duration_seconds": 3,
+                "state": "excluded",
+            },
+            {
+                "id": "b2",
+                "start": "17:24",
+                "end": "17:24",
+                "start_utc": "2026-10-29T12:24:15+00:00",
+                "end_utc": "2026-10-29T12:24:18+00:00",
+                "process": "chrome.exe",
+                "title": "Untitled - Google Chrome",
+                "duration_seconds": 3,
+                "state": "active",
+            },
+            {
+                "id": "b3",
+                "start": "17:24",
+                "end": "17:24",
+                "start_utc": "2026-10-29T12:24:18+00:00",
+                "end_utc": "2026-10-29T12:24:42+00:00",
+                "process": "chrome.exe",
+                "title": "The Silent AI Daily Auditor — Executive Chronicle - Google Chrome",
+                "duration_seconds": 24,
+                "state": "active",
+            },
+            {
+                "id": "b4",
+                "start": "17:24",
+                "end": "17:24",
+                "start_utc": "2026-10-29T12:24:42+00:00",
+                "end_utc": "2026-10-29T12:24:45+00:00",
+                "process": "chrome.exe",
+                "title": "New Tab - Google Chrome",
+                "duration_seconds": 3,
+                "state": "active",
+            },
+            {
+                "id": "b5",
+                "start": "17:24",
+                "end": "17:24",
+                "start_utc": "2026-10-29T12:24:45+00:00",
+                "end_utc": "2026-10-29T12:24:48+00:00",
+                "process": "chrome.exe",
+                "title": "YouTube - Google Chrome",
+                "duration_seconds": 3,
+                "state": "active",
+            },
+            {
+                "id": "b6",
+                "start": "17:24",
+                "end": "17:24",
+                "start_utc": "2026-10-29T12:24:48+00:00",
+                "end_utc": "2026-10-29T12:24:51+00:00",
+                "process": "chrome.exe",
+                "title": "(108) YouTube - Google Chrome",
+                "duration_seconds": 3,
+                "state": "active",
+            },
+            {
+                "id": "b7",
+                "start": "17:24",
+                "end": "17:24",
+                "start_utc": "2026-10-29T12:24:51+00:00",
+                "end_utc": "2026-10-29T12:24:54+00:00",
+                "process": "chrome.exe",
+                "title": "Phantom Blade Zero - YouTube - Google Chrome",
+                "duration_seconds": 3,
+                "state": "active",
+            },
+            {
+                "id": "b8",
+                "start": "17:24",
+                "end": "17:25",
+                "start_utc": "2026-10-29T12:24:54+00:00",
+                "end_utc": "2026-10-29T12:25:15+00:00",
+                "process": "chrome.exe",
+                "title": "(108) Phantom Blade Zero - YouTube - Google Chrome",
+                "duration_seconds": 21,
+                "state": "active",
+            },
+        ]
+        self.storage._dirty = True
+        self.storage.flush()
+
+        tl = self.service.get_timeline_payload("today")
+        items = [item for phase in tl.phases for item in phase.items]
+        self.assertEqual(len(items), 3)
+        self.assertEqual(items[0].title, "The Silent AI Daily Auditor — Executive Chronicle")
+        self.assertEqual(items[0].duration_seconds, 30)  # 3s Untitled + 24s Auditor + 3s New Tab
+        self.assertEqual(items[1].title, "YouTube")
+        self.assertEqual(items[1].duration_seconds, 6)   # 3s + 3s merged
+        self.assertEqual(items[2].title, "Phantom Blade Zero | YouTube")
+        self.assertEqual(items[2].duration_seconds, 24)  # 3s + 21s merged across minute boundary
+
 
 if __name__ == "__main__":
     unittest.main()

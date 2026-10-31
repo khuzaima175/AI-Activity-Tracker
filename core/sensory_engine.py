@@ -27,7 +27,7 @@ def _scrub_file_paths(title: str) -> str:
     if not title:
         return title
 
-    scrubbed = title
+    scrubbed = title.replace("ΓÇö", "—")
 
     # 1. Scrub Windows user home directory: C:\Users\<Username>\ -> ~\
     user_profile = os.environ.get("USERPROFILE", "")
@@ -181,6 +181,7 @@ class SensoryEngine:
                 return "System", "Idle Desktop"
 
             raw_title = _scrub_file_paths(win32gui.GetWindowText(hwnd).strip())
+            raw_title = re.sub(r"^\s*[\(\[]\d+[\)\]]\s*", "", raw_title).strip()
             _, pid = win32process.GetWindowThreadProcessId(hwnd)
             if pid <= 0:
                 return "System", raw_title or "Desktop"
@@ -197,6 +198,7 @@ class SensoryEngine:
                     time.sleep(0.05)
                     try:
                         raw_title = _scrub_file_paths(win32gui.GetWindowText(hwnd).strip())
+                        raw_title = re.sub(r"^\s*[\(\[]\d+[\)\]]\s*", "", raw_title).strip()
                     except Exception:
                         pass
                     self._last_browser_title = raw_title
@@ -212,14 +214,14 @@ class SensoryEngine:
         """Single sampling step."""
         now_mono = time.monotonic()
         # Defensive delta calculation supporting monotonic clock & test mock overrides of last_tick_time
+        used_monotonic = False
         if hasattr(self, "last_tick_time") and self.last_tick_time != getattr(self, "last_tick_monotonic", now_mono):
             elapsed = time.time() - self.last_tick_time
             self.last_tick_time = time.time()
             self.last_tick_monotonic = now_mono
         else:
             elapsed = now_mono - self.last_tick_monotonic
-            self.last_tick_monotonic = now_mono
-            self.last_tick_time = now_mono
+            used_monotonic = True
 
         # Guard against zero or fractional deltas
         elapsed_sec = int(round(elapsed))
@@ -229,6 +231,12 @@ class SensoryEngine:
         # 1. System Sleep / Hibernation Gap Detection
         # If wall clock jumped significantly more than the tick interval, the machine was asleep
         sleep_gap_threshold = max(self.config.tracker.tick_interval_seconds * 3, 60)
+        if used_monotonic:
+            if elapsed_sec > sleep_gap_threshold:
+                self.last_tick_monotonic = now_mono
+            else:
+                self.last_tick_monotonic += elapsed_sec
+            self.last_tick_time = self.last_tick_monotonic
         if elapsed_sec > sleep_gap_threshold:
             self._was_afk = True
             sleep_label = "System Sleep / Hibernation"

@@ -42,7 +42,7 @@ def install_startup_shortcut(project_dir: Path):
         print(f"[Error] {vbs_path} does not exist.")
         return False
 
-    # Create shortcut using PowerShell WScript.Shell
+    # Create shortcut using PowerShell WScript.Shell and ensure it is enabled in Windows StartupApproved registry
     ps_cmd = f"""
     $WshShell = New-Object -ComObject WScript.Shell
     $Shortcut = $WshShell.CreateShortcut('{str(shortcut_path)}')
@@ -51,6 +51,10 @@ def install_startup_shortcut(project_dir: Path):
     $Shortcut.WorkingDirectory = '{str(project_dir)}'
     $Shortcut.Description = 'The Silent AI Daily Auditor'
     $Shortcut.Save()
+    $regPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder'
+    if (Test-Path $regPath) {{
+        Set-ItemProperty -Path $regPath -Name 'SilentAIDailyAuditor.lnk' -Value ([byte[]](2,0,0,0,0,0,0,0,0,0,0,0)) -ErrorAction SilentlyContinue
+    }}
     """
     res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True)
     if res.returncode == 0:
@@ -87,7 +91,7 @@ def remove_startup_shortcut():
 
     # Stop active python background instance
     try:
-        ps_kill = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*main.py*' -and $_.Name -like '*python*' } | Stop-Process -Force -ErrorAction SilentlyContinue"
+        ps_kill = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*main.py*' -and $_.Name -like '*python*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
         subprocess.run(["powershell", "-NoProfile", "-Command", ps_kill], capture_output=True)
         print("🛑 Stopped active background tracker processes.")
     except Exception:

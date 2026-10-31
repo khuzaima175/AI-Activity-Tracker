@@ -140,6 +140,12 @@ class TimelineService:
         If an atomic os.replace is in progress, catches PermissionError/JSONDecodeError
         and safely returns the last in-memory snapshot without crashing or stalling.
         """
+        if getattr(self.storage, "_dirty", False):
+            with self.storage._lock:
+                live_snap = json.loads(json.dumps(self.storage.current_data))
+            self._cached_today_data = live_snap
+            return live_snap
+
         if not self.temp_file.exists():
             if self._cached_today_data:
                 return self._cached_today_data
@@ -293,9 +299,20 @@ class TimelineService:
                     continue
                 titles = activities[app]
                 clean_groups: Dict[str, int] = {}
+                transient_sec = 0
+                is_browser_app = app.lower().removesuffix(".exe") in ("chrome", "msedge", "brave", "firefox", "opera")
                 for raw_t, dur in titles.items():
                     ct = _clean_title(raw_t, app)
-                    clean_groups[ct] = clean_groups.get(ct, 0) + dur
+                    if is_browser_app and ct.lower() in ("untitled", "new tab", "about:blank") and dur <= 15:
+                        transient_sec += dur
+                    else:
+                        clean_groups[ct] = clean_groups.get(ct, 0) + dur
+                if transient_sec > 0:
+                    if clean_groups:
+                        top_t = max(clean_groups, key=lambda k: clean_groups[k])
+                        clean_groups[top_t] += transient_sec
+                    else:
+                        clean_groups["New Tab"] = transient_sec
 
                 sorted_titles = sorted(clean_groups.items(), key=lambda x: x[1], reverse=True)
                 primary_items = [{"title": item[0], "duration_seconds": item[1], "formatted": format_duration(item[1])} for item in sorted_titles if item[1] >= 60]
@@ -511,6 +528,31 @@ class TimelineService:
         # Process and merge contiguous blocks
         merged: List[Dict[str, Any]] = []
         cur = None
+        power_ts: List[datetime] = []
+        for pe in data.get("power_events", []):
+            try:
+                if pe.get("timestamp_utc"):
+                    power_ts.append(datetime.fromisoformat(pe["timestamp_utc"]))
+            except (ValueError, TypeError):
+                pass
+
+        def _is_contiguous(prev_blk: Dict[str, Any], next_start_t: str, next_start_utc: Optional[str]) -> bool:
+            prev_end_utc = prev_blk.get("end_utc")
+            if prev_end_utc and next_start_utc:
+                try:
+                    t1 = datetime.fromisoformat(prev_end_utc)
+                    t2 = datetime.fromisoformat(next_start_utc)
+                    gap = (t2 - t1).total_seconds()
+                    if gap < -2 or gap > 15:
+                        return False
+                    if any(t1 <= pt <= t2 for pt in power_ts):
+                        return False
+                    return True
+                except (ValueError, TypeError):
+                    pass
+            return prev_blk["end"] == next_start_t or abs(
+                parse_time_to_minutes(next_start_t) - parse_time_to_minutes(prev_blk["end"])
+            ) <= 1
 
         for b in raw_blocks:
             dur = b.get("duration_seconds", 0)
@@ -519,22 +561,66 @@ class TimelineService:
             clean_t = _clean_title(raw_title, proc)
             start_t = b.get("start", "")
             end_t = b.get("end", "")
+            start_utc = b.get("start_utc")
+            end_utc = b.get("end_utc")
 
             if dur <= 0:
                 continue
 
-            if cur and not b.get("id") and cur["process"] == proc and (cur["title"] == clean_t or proc == "AFK") and cur["end"] == start_t:
+            # Skip brief internal continuity markers (taskbar clicks / desktop transitions)
+            if proc == "Excluded" and dur < 60:
+                continue
+            if proc == "System" and clean_t in ("Idle Desktop", "Desktop") and dur < 60:
+                continue
+
+            cat = b.get("category") or _categorize_activity(proc, clean_t)
+            is_game = b.get("is_game", cat == "Gaming" or is_game_activity(proc, raw_title))
+            is_gap = (cat == "Offline / Rest" and ("sleep" in clean_t.lower() or "gap" in clean_t.lower()))
+            is_work = b.get("is_work", False)
+            cls_source = b.get("classification_source", "built-in")
+            is_browser = proc.lower().removesuffix(".exe") in ("chrome", "msedge", "brave", "firefox", "opera")
+
+            # Fold transient browser tab-loading placeholders (e.g. "Untitled", "New Tab" <= 5s)
+            # into the active browser block or the newly loaded tab block.
+            if (
+                cur
+                and is_browser
+                and cur["process"] == proc
+                and cur["classification_source"] == "built-in"
+                and cls_source == "built-in"
+                and _is_contiguous(cur, start_t, start_utc)
+            ):
+                if clean_t.lower() in ("untitled", "new tab", "about:blank") and dur <= 5:
+                    cur["end"] = end_t
+                    if end_utc:
+                        cur["end_utc"] = end_utc
+                    cur["duration_seconds"] += dur
+                    continue
+                if cur["title"].lower() in ("untitled", "new tab", "about:blank") and cur["duration_seconds"] <= 5:
+                    start_t = cur["start"]
+                    start_utc = cur.get("start_utc") or start_utc
+                    dur += cur["duration_seconds"]
+                    cur = merged.pop() if merged else None
+
+            if (
+                cur
+                and cur["process"] == proc
+                and (cur["title"] == clean_t or proc == "AFK")
+                and cur["category"] == cat
+                and cur.get("is_work", False) == is_work
+                and cur.get("classification_source", "built-in") == cls_source
+                and _is_contiguous(cur, start_t, start_utc)
+            ):
                 cur["end"] = end_t
+                if end_utc:
+                    cur["end_utc"] = end_utc
                 cur["duration_seconds"] += dur
             else:
                 if cur:
                     merged.append(cur)
-                cat = b.get("category") or _categorize_activity(proc, clean_t)
-                is_game = b.get("is_game", cat == "Gaming" or is_game_activity(proc, raw_title))
-                is_gap = (cat == "Offline / Rest" and ("sleep" in clean_t.lower() or "gap" in clean_t.lower()))
                 cur = {
-                    "id": b.get("id"), "start_utc": b.get("start_utc"), "end_utc": b.get("end_utc"),
-                    "is_work": b.get("is_work", False), "classification_source": b.get("classification_source", "built-in"),
+                    "id": b.get("id"), "start_utc": start_utc, "end_utc": end_utc,
+                    "is_work": is_work, "classification_source": cls_source,
                     "start": start_t,
                     "end": end_t,
                     "process": proc,
@@ -640,6 +726,12 @@ class TimelineService:
 
 # Singleton accessor
 _global_service: Optional[TimelineService] = None
+
+
+def init_timeline_service(config: Optional[AppConfig] = None, storage: Optional[ActivityStorage] = None) -> TimelineService:
+    global _global_service
+    _global_service = TimelineService(config=config, storage=storage)
+    return _global_service
 
 
 def get_timeline_service() -> TimelineService:

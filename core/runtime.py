@@ -39,6 +39,16 @@ class LoggedStream:
             self.console.reconfigure(**kwargs)
 
 
+class _SafeRotatingFileHandler(RotatingFileHandler):
+    """RotatingFileHandler that ignores Windows file-lock errors during rollover."""
+
+    def doRollover(self):
+        try:
+            super().doRollover()
+        except OSError:
+            pass
+
+
 def configure_runtime_logging(root):
     folder = Path(root) / 'data'
     folder.mkdir(parents=True, exist_ok=True)
@@ -46,8 +56,8 @@ def configure_runtime_logging(root):
     logger.setLevel(logging.INFO)
     logger.propagate = False
     if not logger.handlers:
-        handler = RotatingFileHandler(folder / 'runtime.log', maxBytes=2_000_000,
-                                      backupCount=3, encoding='utf-8')
+        handler = _SafeRotatingFileHandler(folder / 'runtime.log', maxBytes=2_000_000,
+                                           backupCount=3, encoding='utf-8')
         handler.setFormatter(logging.Formatter('%(asctime)s [%(threadName)s] %(message)s'))
         logger.addHandler(handler)
     sys.stdout = LoggedStream(logger, sys.stdout)
