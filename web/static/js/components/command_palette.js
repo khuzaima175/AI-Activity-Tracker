@@ -19,6 +19,7 @@ export function initCommandPalette() {
       {label:'Clear all filters',run:()=>store.setState({activeCategoryFilter:null,activeAppFilter:null,activeTimeRange:null})},
       {label:'Audit now — preview masked payload',run:()=>document.getElementById('auditNowTopBtn')?.click()},
       {label:'Open Settings',run:()=>store.setState({isSettingsOpen:true})},
+      {label:'Open Reports',run:()=>store.setState({activeNavRoute:'reports',isDrawerOpen:false})},
       {label:'Open Sessions',run:()=>store.setState({activeNavRoute:'sessions'})},
     ];
     dialog=document.createElement('dialog');dialog.className='editor-dialog command-palette';

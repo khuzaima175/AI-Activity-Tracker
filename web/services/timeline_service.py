@@ -6,6 +6,7 @@ Handles Windows atomic os.replace file contention safely with in-memory fallback
 """
 
 from datetime import datetime, date, timedelta
+import functools
 import json
 from pathlib import Path
 import re
@@ -39,28 +40,32 @@ from web.schemas.timeline import (
 )
 
 
+_RE_TITLE_PREFIX = re.compile(r"^\s*[\(\[]\d+[\)\]]\s*")
+_TITLE_SUFFIXES = (
+    " - Google Chrome",
+    " - Chromium",
+    " - Brave",
+    " — Mozilla Firefox",
+    " - Mozilla Firefox",
+    " - Microsoft Edge",
+    " — Visual Studio Code",
+    " - Visual Studio Code",
+    " - Antigravity IDE",
+    " — Antigravity IDE",
+    " - Notepad",
+)
+
+
+@functools.lru_cache(maxsize=2048)
 def _clean_title(title: str, proc_name: str) -> str:
     """Scrub badges, browser suffixes, and file paths from window titles."""
     if not title:
         return "Untitled"
 
     cleaned = _scrub_file_paths(title.strip())
-    cleaned = re.sub(r"^\s*[\(\[]\d+[\)\]]\s*", "", cleaned)
+    cleaned = _RE_TITLE_PREFIX.sub("", cleaned)
 
-    suffixes = [
-        " - Google Chrome",
-        " - Chromium",
-        " - Brave",
-        " — Mozilla Firefox",
-        " - Mozilla Firefox",
-        " - Microsoft Edge",
-        " — Visual Studio Code",
-        " - Visual Studio Code",
-        " - Antigravity IDE",
-        " — Antigravity IDE",
-        " - Notepad",
-    ]
-    for s in suffixes:
+    for s in _TITLE_SUFFIXES:
         if cleaned.endswith(s):
             cleaned = cleaned[: -len(s)].strip()
             break
@@ -116,9 +121,14 @@ class TimelineService:
         self.history = self.storage.history
         self.audit_previews = {}
         self._session_day_cache = {}
+        self._all_sessions_cache = None
         self._session_lock = threading.RLock()
+        existing_dates = set(self.history.dates())
         for archive in self.archive_folder.glob("activity_*.json"):
             if archive.name.endswith("_raw.json"):
+                continue
+            d_hint = archive.stem.removeprefix("activity_")
+            if d_hint in existing_dates:
                 continue
             try:
                 with archive.open(encoding="utf-8") as handle:
@@ -129,6 +139,7 @@ class TimelineService:
                 pass
 
         self._cached_today_data: Optional[Dict[str, Any]] = None
+        self._cached_mutation_seq: int = -1
         self._last_mtime: int = 0
 
     def read_temp_today_resilient(self) -> Dict[str, Any]:
@@ -140,10 +151,15 @@ class TimelineService:
         If an atomic os.replace is in progress, catches PermissionError/JSONDecodeError
         and safely returns the last in-memory snapshot without crashing or stalling.
         """
+        import copy
         if getattr(self.storage, "_dirty", False):
             with self.storage._lock:
-                live_snap = json.loads(json.dumps(self.storage.current_data))
-            self._cached_today_data = live_snap
+                seq = getattr(self.storage, "_mutation_seq", 0)
+                if self._cached_today_data is not None and seq == self._cached_mutation_seq:
+                    return self._cached_today_data
+                live_snap = copy.deepcopy(self.storage.current_data)
+                self._cached_today_data = live_snap
+                self._cached_mutation_seq = seq
             return live_snap
 
         if not self.temp_file.exists():
@@ -155,12 +171,18 @@ class TimelineService:
             stat_res = self.temp_file.stat()
             mtime = stat_res.st_mtime_ns
             if mtime == self._last_mtime and self._cached_today_data is not None:
+                with self.storage._lock:
+                    if snapshot_order(self.storage.current_data) > snapshot_order(self._cached_today_data):
+                        self._cached_today_data = copy.deepcopy(self.storage.current_data)
                 return self._cached_today_data
 
             with open(self.temp_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
 
             if isinstance(data, dict):
+                with self.storage._lock:
+                    if snapshot_order(self.storage.current_data) > snapshot_order(data):
+                        data = copy.deepcopy(self.storage.current_data)
                 self._cached_today_data = data
                 self._last_mtime = mtime
                 return data
@@ -207,7 +229,7 @@ class TimelineService:
         snapshot = self.history.read_day(target_date)
         if snapshot:
             candidates.append(snapshot)
-        return self.history.apply(max(candidates, key=snapshot_order)) if candidates else None
+        return self.history.apply(max(candidates, key=snapshot_order), copy_data=False) if candidates else None
 
     def get_status_payload(
         self,
@@ -458,9 +480,44 @@ class TimelineService:
     def invalidate_sessions(self):
         with self._session_lock:
             self._session_day_cache.clear()
+            self._all_sessions_cache = None
+
+    @staticmethod
+    def _compact_session_blocks(intervals, logical_date):
+        return [
+            {
+                'id': b['id'],
+                'start_utc': b['start_dt'].isoformat(),
+                'end_utc': b['end_dt'].isoformat(),
+                'duration_seconds': b['duration_seconds'],
+                'process': b.get('process', 'Unknown'),
+                'state': b['state'],
+                'is_game': bool(b.get('is_game', False)),
+                'approximate': b['approximate'],
+                'end_is_precise': b['end_is_precise'],
+                'logical_date': logical_date,
+            }
+            for b in intervals
+        ]
+
+    def _extract_session_day(self, logical_date, raw, cutoff):
+        sig = (len(raw), hash(raw))
+        cached = self._session_day_cache.get(logical_date)
+        if cached and cached[0] == sig:
+            return cached[1], cached[2]
+        snapshot = self.history.apply(json.loads(raw), copy_data=False)
+        intervals = normalize_intervals(snapshot.get('timeline_blocks', []), logical_date, cutoff)
+        converted = self._compact_session_blocks(intervals, logical_date)
+        events = snapshot.get('power_events', [])
+        if len(self._session_day_cache) >= 6 and logical_date not in self._session_day_cache:
+            oldest_key = next(iter(self._session_day_cache))
+            self._session_day_cache.pop(oldest_key, None)
+        self._session_day_cache[logical_date] = (sig, converted, events)
+        return converted, events
 
     def get_computer_sessions(self, target_date='today', *, all_dates=False, live_data=None):
         """Keep one session across logical-day files and expose full saved history."""
+        import copy
         cutoff=self.config.schedule.day_boundary_cutoff_hour
         today=get_logical_date(cutoff_hour=cutoff)
         selected=today if target_date in (None,'today') else target_date
@@ -468,39 +525,112 @@ class TimelineService:
         day_end=(datetime.fromisoformat(selected).replace(hour=cutoff)+timedelta(days=1)).astimezone()
         now=datetime.now().astimezone()
         live_data=live_data if live_data is not None else self.read_temp_today_resilient()
-        payloads=[]
+        live_date=live_data.get('date',today)
+        live_intervals=normalize_intervals(live_data.get('timeline_blocks',[]),live_date,cutoff)
+        live_converted=self._compact_session_blocks(live_intervals,live_date)
+        live_events=live_data.get('power_events',[])
+        global_events=self.history.power_events()
+
         with self._session_lock:
-            snapshots=dict(self.history.day_snapshots())
-            # Archives created since this service started are also available.
-            if selected not in snapshots and selected != live_data.get('date'):
-                archived=self.get_data_for_date(selected)
-                if archived:
-                    snapshots[selected]=json.dumps(archived)
-            for logical_date,raw in snapshots.items():
-                if logical_date == live_data.get('date'):
-                    continue
-                cached=self._session_day_cache.get(logical_date)
-                if not cached or cached[0] != raw:
+            if not all_dates:
+                needed_dates=set()
+                for anchor_str in (selected,today,live_date):
+                    if not anchor_str:
+                        continue
                     try:
-                        snapshot=self.history.apply(json.loads(raw))
-                        intervals=normalize_intervals(snapshot.get('timeline_blocks',[]),logical_date,cutoff)
+                        anchor_dt=date.fromisoformat(anchor_str)
+                        needed_dates.update((
+                            (anchor_dt-timedelta(days=1)).isoformat(),
+                            anchor_str,
+                            (anchor_dt+timedelta(days=1)).isoformat(),
+                        ))
+                    except ValueError:
+                        needed_dates.add(anchor_str)
+                snapshots=dict(self.history.day_snapshots(dates=sorted(needed_dates)))
+                if selected not in snapshots and selected != live_date:
+                    archived=self.get_data_for_date(selected)
+                    if archived:
+                        snapshots[selected]=json.dumps(archived)
+                payloads=[]
+                for logical_date in sorted(snapshots):
+                    if logical_date == live_date:
+                        continue
+                    try:
+                        converted,ev=self._extract_session_day(logical_date,snapshots[logical_date],cutoff)
                     except (ValueError,TypeError):
                         continue
-                    converted=[{**{k:v for k,v in b.items() if k not in ('start_dt','end_dt')},
-                                'start_utc':b['start_dt'].isoformat(),'end_utc':b['end_dt'].isoformat(),
-                                'logical_date':logical_date} for b in intervals]
-                    cached=(raw,converted,snapshot.get('power_events',[]))
-                    self._session_day_cache[logical_date]=cached
-                payloads.append((cached[1],cached[2]))
-            intervals=normalize_intervals(live_data.get('timeline_blocks',[]),live_data.get('date',today),cutoff)
-            converted=[{**{k:v for k,v in b.items() if k not in ('start_dt','end_dt')},
-                        'start_utc':b['start_dt'].isoformat(),'end_utc':b['end_dt'].isoformat(),
-                        'logical_date':live_data.get('date',today)} for b in intervals]
-            payloads.append((converted,live_data.get('power_events',[])))
-            blocks=[b for intervals,events in payloads for b in intervals]
-            events=[event for intervals,events in payloads for event in events]+self.history.power_events()
-            sessions=compute_sessions(blocks,self.config.tracker.session_gap_minutes,
-                logical_date=today,cutoff_hour=cutoff,as_of=now,is_live=True,power_events=events)
+                    payloads.append((converted,ev))
+                payloads.append((live_converted,live_events))
+                blocks=[b for iv,ev in payloads for b in iv]
+                events=[event for iv,ev in payloads for event in ev]+global_events
+                sessions=compute_sessions(blocks,self.config.tracker.session_gap_minutes,
+                    logical_date=today,cutoff_hour=cutoff,as_of=now,is_live=True,power_events=events)
+            else:
+                state_key=(
+                    self.history.state_token() if hasattr(self.history,'state_token') else None,
+                    cutoff,
+                    self.config.tracker.session_gap_minutes,
+                    live_date,
+                    selected,
+                )
+                if self._all_sessions_cache and state_key[0] is not None and self._all_sessions_cache[0] == state_key:
+                    _,cached_finalized,carry_blocks,carry_events=self._all_sessions_cache
+                    finalized_sessions=copy.deepcopy(cached_finalized)
+                else:
+                    all_hist_dates=sorted(d for d in self.history.dates() if d != live_date)
+                    extra_archived={}
+                    if selected not in all_hist_dates and selected != live_date:
+                        archived=self.get_data_for_date(selected)
+                        if archived:
+                            extra_archived[selected]=json.dumps(archived)
+                            all_hist_dates=sorted(set(all_hist_dates)|{selected})
+                    finalized_sessions=[]
+                    carry_blocks=[]
+                    carry_events=[]
+                    for i in range(0,len(all_hist_dates),4):
+                        batch=all_hist_dates[i:i+4]
+                        batch_snaps=dict(self.history.day_snapshots(dates=batch))
+                        for k,v in extra_archived.items():
+                            if k in batch and k not in batch_snaps:
+                                batch_snaps[k]=v
+                        for logical_date in batch:
+                            raw=batch_snaps.get(logical_date)
+                            if not raw or logical_date == live_date:
+                                continue
+                            try:
+                                snap=self.history.apply(json.loads(raw),copy_data=False)
+                                intervals=normalize_intervals(snap.get('timeline_blocks',[]),logical_date,cutoff)
+                            except (ValueError,TypeError):
+                                continue
+                            if not intervals:
+                                continue
+                            day_blocks=self._compact_session_blocks(intervals,logical_date)
+                            day_events=snap.get('power_events',[])
+                            combined_blocks=carry_blocks+day_blocks
+                            combined_events=carry_events+day_events
+                            horizon_str=(datetime.fromisoformat(logical_date).replace(hour=cutoff).astimezone()-timedelta(days=2)).isoformat()
+                            partial=compute_sessions(combined_blocks,self.config.tracker.session_gap_minutes,
+                                logical_date=today,cutoff_hour=cutoff,as_of=now,is_live=True,power_events=combined_events+global_events)
+                            if len(partial) > 1:
+                                idx=0
+                                while idx < len(partial)-1 and partial[idx]['end_utc'] < horizon_str:
+                                    idx += 1
+                                if idx > 0:
+                                    finalized_sessions.extend(partial[:idx])
+                                    keep_from=partial[idx]['start_utc']
+                                    carry_blocks=[b for b in combined_blocks if b['end_utc'] >= keep_from]
+                                    carry_events=[e for e in combined_events if e.get('timestamp_utc','') >= keep_from]
+                                else:
+                                    carry_blocks=combined_blocks
+                                    carry_events=combined_events
+                            else:
+                                carry_blocks=combined_blocks
+                                carry_events=combined_events
+                    self._all_sessions_cache=(state_key,copy.deepcopy(finalized_sessions),carry_blocks,carry_events)
+                tail=compute_sessions(carry_blocks+live_converted,self.config.tracker.session_gap_minutes,
+                    logical_date=today,cutoff_hour=cutoff,as_of=now,is_live=True,
+                    power_events=carry_events+live_events+global_events)
+                sessions=finalized_sessions+tail
         selected_sessions=[]
         for session in sessions:
             left=max(datetime.fromisoformat(session['start_utc']),day_start)

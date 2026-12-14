@@ -5,6 +5,7 @@
 import { store, renderIcon, escapeHtml } from '../state.js';
 import { fetchStatus, fetchTimeline, fetchAuditReport, triggerManualAudit } from '../api.js';
 import { openAuditPreview } from './audit_preview.js';
+import { APPEARANCE_PRESETS, BACKDROP_OPTIONS, getAppearance, setAppearance, applyPreset } from './appearance.js';
 
 export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavEl) {
   let lastTopbarHash = '';
@@ -107,9 +108,13 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
               <span>${hasReport ? `Report${scoreBadge}` : 'Report'}</span>
             </button>
 
-            <button class="btn-ghost" id="auditNowTopBtn" ${isAuditing ? 'disabled' : ''} title="Force immediate Gemini focus audit">
+            <button class="btn-primary-subtle" id="auditNowTopBtn" ${isAuditing ? 'disabled' : ''} title="Force immediate Gemini focus audit">
               ${renderIcon(isAuditing ? 'refresh' : 'sparkles')}
               <span>${isAuditing ? 'Synthesizing...' : 'Audit now'}</span>
+            </button>
+
+            <button class="btn-ghost topbar-icon-btn" id="settingsTopBtn" type="button" title="System &amp; Privacy Settings" aria-label="System and Privacy Settings">
+              ${renderIcon('settings')}
             </button>
           </div>
         `;
@@ -206,7 +211,15 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
         const viewReportBtn = topbarEl.querySelector('#viewReportTopBtn');
         if (viewReportBtn) {
           viewReportBtn.onclick = () => {
-            store.setState({ isDrawerOpen: true });
+            store.setState({ activeNavRoute: 'reports', isDrawerOpen: false });
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          };
+        }
+
+        const settingsTopBtn = topbarEl.querySelector('#settingsTopBtn');
+        if (settingsTopBtn) {
+          settingsTopBtn.onclick = () => {
+            store.setState({ isSettingsOpen: true });
           };
         }
 
@@ -230,7 +243,8 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
                     report_markdown: res.report_markdown,
                     exists: true,
                   },
-                  isDrawerOpen: true,
+                  activeNavRoute: 'reports',
+                  isDrawerOpen: false,
                 });
                 store.showToast('Audit report synthesized successfully!', 'ok');
               }
@@ -264,19 +278,138 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
             ${renderIcon('file-text')}
             <span>Reports</span>
           </a>
-          <a class="sidebar-nav-item ${activeNavRoute === 'settings' ? 'active' : ''}" data-route="settings">
-            ${renderIcon('settings')}
-            <span>Settings</span>
-          </a>
         </div>
 
         <div class="sidebar-footer-links">
+          <div class="appearance-popover" id="appearancePopover" role="dialog" aria-label="Appearance presets" aria-hidden="true">
+            <div>
+              <div class="appearance-pop-title">Theme preset</div>
+              <div class="appearance-presets-grid">
+                ${APPEARANCE_PRESETS.map((p) => `
+                  <button type="button" class="appearance-preset-btn" data-preset="${p.id}" title="${p.label}">
+                    <span class="appearance-preset-dot" style="background:${p.swatch};"></span>
+                    <span>${p.label.split(' ')[0]}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+            <div class="appearance-pop-row">
+              <span>Mode</span>
+              <div class="appearance-segmented" role="group" aria-label="Color mode">
+                <button type="button" data-theme-mode="system">Auto</button>
+                <button type="button" data-theme-mode="dark">Dark</button>
+                <button type="button" data-theme-mode="light">Light</button>
+              </div>
+            </div>
+            <div class="appearance-pop-row">
+              <label for="quickBackdropSelect">Backdrop</label>
+              <select id="quickBackdropSelect" class="appearance-pop-select">
+                ${BACKDROP_OPTIONS.map((b) => `<option value="${b.id}">${b.label}</option>`).join('')}
+              </select>
+            </div>
+            <div class="appearance-pop-row">
+              <span>Motion</span>
+              <div class="appearance-segmented" role="group" aria-label="Backdrop motion">
+                <button type="button" data-motion-mode="ambient">Ambient</button>
+                <button type="button" data-motion-mode="still">Still</button>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="sidebar-appearance-btn" id="appearanceToggleBtn" aria-expanded="false" aria-controls="appearancePopover" title="Theme &amp; backdrop">
+            <span class="sidebar-appearance-btn-left">
+              <span class="sidebar-appearance-swatch"></span>
+              <span class="sidebar-appearance-label">Theme &amp; Scene</span>
+            </span>
+            ${renderIcon('chevron-right')}
+          </button>
+
           <div class="sidebar-privacy-badge">
             ${renderIcon('lock')}
             <span>Local-first capture</span>
           </div>
         </div>
       `;
+
+      const pop = sidebarEl.querySelector('#appearancePopover');
+      const popBtn = sidebarEl.querySelector('#appearanceToggleBtn');
+      const syncPopoverControls = () => {
+        const cur = getAppearance();
+        pop.querySelectorAll('[data-preset]').forEach((btn) => {
+          const p = APPEARANCE_PRESETS.find((x) => x.id === btn.dataset.preset);
+          const match = p && p.palette === cur.palette && p.accent === cur.accent && p.backdrop === cur.backdrop;
+          btn.classList.toggle('active', Boolean(match));
+        });
+        pop.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.themeMode === cur.theme);
+        });
+        pop.querySelectorAll('[data-motion-mode]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.motionMode === cur.motion);
+        });
+        const bdSel = pop.querySelector('#quickBackdropSelect');
+        if (bdSel) bdSel.value = cur.backdrop;
+      };
+      syncPopoverControls();
+
+      const setPopOpen = (open) => {
+        pop.classList.toggle('open', open);
+        pop.setAttribute('aria-hidden', String(!open));
+        popBtn.setAttribute('aria-expanded', String(open));
+      };
+
+      popBtn.onclick = (e) => {
+        e.stopPropagation();
+        setPopOpen(!pop.classList.contains('open'));
+      };
+      pop.onclick = (e) => e.stopPropagation();
+      pop.querySelectorAll('[data-preset]').forEach((btn) => {
+        btn.onclick = () => applyPreset(btn.dataset.preset);
+      });
+      pop.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+        btn.onclick = () => setAppearance({ theme: btn.dataset.themeMode });
+      });
+      pop.querySelectorAll('[data-motion-mode]').forEach((btn) => {
+        btn.onclick = () => setAppearance({ motion: btn.dataset.motionMode });
+      });
+      const bdSel = pop.querySelector('#quickBackdropSelect');
+      if (bdSel) bdSel.onchange = () => setAppearance({ backdrop: bdSel.value });
+
+      if (!sidebarEl.dataset.popBound) {
+        sidebarEl.dataset.popBound = '1';
+        window.addEventListener('agy:appearancechange', () => {
+          const livePop = sidebarEl.querySelector('#appearancePopover');
+          if (!livePop) return;
+          const cur = getAppearance();
+          livePop.querySelectorAll('[data-preset]').forEach((btn) => {
+            const p = APPEARANCE_PRESETS.find((x) => x.id === btn.dataset.preset);
+            btn.classList.toggle('active', Boolean(p && p.palette === cur.palette && p.accent === cur.accent && p.backdrop === cur.backdrop));
+          });
+          livePop.querySelectorAll('[data-theme-mode]').forEach((btn) => btn.classList.toggle('active', btn.dataset.themeMode === cur.theme));
+          livePop.querySelectorAll('[data-motion-mode]').forEach((btn) => btn.classList.toggle('active', btn.dataset.motionMode === cur.motion));
+          const sel = livePop.querySelector('#quickBackdropSelect');
+          if (sel) sel.value = cur.backdrop;
+        });
+        document.addEventListener('click', () => {
+          const livePop = sidebarEl.querySelector('#appearancePopover');
+          const liveBtn = sidebarEl.querySelector('#appearanceToggleBtn');
+          if (livePop && livePop.classList.contains('open')) {
+            livePop.classList.remove('open');
+            livePop.setAttribute('aria-hidden', 'true');
+            liveBtn?.setAttribute('aria-expanded', 'false');
+          }
+        });
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            const livePop = sidebarEl.querySelector('#appearancePopover');
+            const liveBtn = sidebarEl.querySelector('#appearanceToggleBtn');
+            if (livePop && livePop.classList.contains('open')) {
+              livePop.classList.remove('open');
+              livePop.setAttribute('aria-hidden', 'true');
+              liveBtn?.setAttribute('aria-expanded', 'false');
+            }
+          }
+        });
+      }
 
       // Sidebar item click listeners
       const items = sidebarEl.querySelectorAll('.sidebar-nav-item');
@@ -286,17 +419,16 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
           const route = item.dataset.route;
           if (route === 'today') {
             store.setState({ activeNavRoute: 'today' });
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            window.scrollTo({ top: 0, behavior: 'auto' });
           } else if (route === 'timeline') {
             store.setState({ activeNavRoute: 'timeline' });
             const tl = document.getElementById('timelineRoot');
-            if (tl) tl.scrollIntoView({ behavior: 'smooth' });
+            if (tl) tl.scrollIntoView({ behavior: 'auto' });
           } else if (route === 'sessions') {
-            store.setState({activeNavRoute:'sessions'});
+            store.setState({ activeNavRoute: 'sessions' });
           } else if (route === 'reports') {
-            store.setState({ isDrawerOpen: true });
-          } else if (route === 'settings') {
-            store.setState({ isSettingsOpen: true });
+            store.setState({ activeNavRoute: 'reports', isDrawerOpen: false });
+            window.scrollTo({ top: 0, behavior: 'auto' });
           }
         };
       });
@@ -347,10 +479,6 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
           ${renderIcon('file-text')}
           <span>Reports</span>
         </button>
-        <button class="mobile-nav-btn ${activeNavRoute === 'settings' ? 'active' : ''}" data-route="settings">
-          ${renderIcon('settings')}
-          <span>Settings</span>
-        </button>
       `;
 
       const mobileBtns = bottomNavEl.querySelectorAll('.mobile-nav-btn');
@@ -359,17 +487,16 @@ export function initNavBar(topbarEl, sidebarEl, statusbarEl, toastEl, bottomNavE
           const route = btn.dataset.route;
           if (route === 'today') {
             store.setState({ activeNavRoute: 'today' });
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            window.scrollTo({ top: 0, behavior: 'auto' });
           } else if (route === 'timeline') {
             store.setState({ activeNavRoute: 'timeline' });
             const tl = document.getElementById('timelineRoot');
-            if (tl) tl.scrollIntoView({ behavior: 'smooth' });
+            if (tl) tl.scrollIntoView({ behavior: 'auto' });
           } else if (route === 'sessions') {
-            store.setState({activeNavRoute:'sessions'});
+            store.setState({ activeNavRoute: 'sessions' });
           } else if (route === 'reports') {
-            store.setState({ isDrawerOpen: true });
-          } else if (route === 'settings') {
-            store.setState({ isSettingsOpen: true });
+            store.setState({ activeNavRoute: 'reports', isDrawerOpen: false });
+            window.scrollTo({ top: 0, behavior: 'auto' });
           }
         };
       });

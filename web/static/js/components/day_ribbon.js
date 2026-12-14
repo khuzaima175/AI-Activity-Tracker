@@ -32,7 +32,7 @@ export function initDayRibbon(containerEl) {
     document.body.appendChild(tooltipEl);
   }
 
-  let lastTimelineData = null;
+  let lastTimelineHash = '';
   let lastSelectedDate = null;
   let lastRange = null;
   let dragging = false;
@@ -40,10 +40,11 @@ export function initDayRibbon(containerEl) {
   function render(state) {
     const { timelineData, selectedDate } = state;
     if(containerEl.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')return;
-    if (dragging || (timelineData === lastTimelineData && selectedDate === lastSelectedDate && state.activeTimeRange === lastRange)) {
+    const timelineHash = timelineData ? JSON.stringify(timelineData) : '';
+    if (dragging || (timelineHash === lastTimelineHash && selectedDate === lastSelectedDate && state.activeTimeRange === lastRange)) {
       return;
     }
-    lastTimelineData = timelineData;
+    lastTimelineHash = timelineHash;
     lastSelectedDate = selectedDate;
     lastRange = state.activeTimeRange;
 
@@ -194,7 +195,7 @@ export function initDayRibbon(containerEl) {
         dragging=false;
         if (wasDrag) store.setState({activeTimeRange:{start:new Date(dayStart+Math.min(originPct,currentPct)/100*dayMs).toISOString(),end:new Date(dayStart+Math.max(originPct,currentPct)/100*dayMs).toISOString()}});
       });
-      track.addEventListener('pointercancel', () => {dragging=false;lastTimelineData=null;render(store.getState());});
+      track.addEventListener('pointercancel', () => {dragging=false;lastTimelineHash='';render(store.getState());});
       const showTooltip = (seg, clientX, clientY) => {
         const { start, end, dur, proc, title, cat } = seg.dataset;
         const start12 = formatTime12h(start);

@@ -19,7 +19,18 @@ import win32process
 
 from core.config import AppConfig
 from core.guardian import FocusGuardian
+from core.privacy import sanitize_title
 from core.storage import ActivityStorage
+
+_RE_WIN_PATH = re.compile(
+    r"(?i)\b[a-zA-Z]:\\(?:[^\\/:*?\"<>|\r\n]+\\)*([^\\/:*?\"<>|\r\n]+\\[^\\/:*?\"<>|\r\n]+)"
+)
+_RE_WIN_SINGLE_PATH = re.compile(r"(?i)\b[a-zA-Z]:\\([^\\/:*?\"<>|\r\n]+)")
+_RE_UNIX_PATH = re.compile(r"/(?:[^/\s]+/)+([^/\s]+/[^/\s]+)")
+_RE_TITLE_PREFIX = re.compile(r"^\s*[\(\[]\d+[\)\]]\s*")
+_BROWSER_PROCS = frozenset(("chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe"))
+_MEETING_CALL_MARKERS = ("meeting", "google meet:", "huddle", "in call", "call in progress", "screen sharing", "meet.google.com")
+_USERNAME_RE_CACHE: dict[str, re.Pattern[str]] = {}
 
 
 def _scrub_file_paths(title: str) -> str:
@@ -27,7 +38,7 @@ def _scrub_file_paths(title: str) -> str:
     if not title:
         return title
 
-    scrubbed = title.replace("ΓÇö", "—")
+    scrubbed = title.replace("ΓÇö", "—") if "ΓÇö" in title else title
 
     # 1. Scrub Windows user home directory: C:\Users\<Username>\ -> ~\
     user_profile = os.environ.get("USERPROFILE", "")
@@ -37,25 +48,21 @@ def _scrub_file_paths(title: str) -> str:
     username = os.environ.get("USERNAME", "")
 
     # 2. General Windows drive absolute path: C:\...\folder\file.ext -> folder\file.ext
-    # Matches paths like G:\Important Projects\AI activity Tracker\core\sensory_engine.py
-    scrubbed = re.sub(
-        r"(?i)\b[a-zA-Z]:\\(?:[^\\/:*?\"<>|\r\n]+\\)*([^\\/:*?\"<>|\r\n]+\\[^\\/:*?\"<>|\r\n]+)",
-        r"\1",
-        scrubbed,
-    )
-    # Also handle single-file paths like C:\foo.txt -> foo.txt
-    scrubbed = re.sub(
-        r"(?i)\b[a-zA-Z]:\\([^\\/:*?\"<>|\r\n]+)",
-        r"\1",
-        scrubbed,
-    )
+    if ":\\" in scrubbed:
+        scrubbed = _RE_WIN_PATH.sub(r"\1", scrubbed)
+        scrubbed = _RE_WIN_SINGLE_PATH.sub(r"\1", scrubbed)
 
     # 3. Unix-style paths: /home/username/... -> ...
-    scrubbed = re.sub(r"/(?:[^/\s]+/)+([^/\s]+/[^/\s]+)", r"\1", scrubbed)
+    if "/" in scrubbed:
+        scrubbed = _RE_UNIX_PATH.sub(r"\1", scrubbed)
 
     # 4. Scrub any remaining explicit occurrences of username if length > 2
     if username and len(username) > 2:
-        scrubbed = re.sub(rf"(?i)\b{re.escape(username)}\b", "[User]", scrubbed)
+        user_re = _USERNAME_RE_CACHE.get(username)
+        if user_re is None:
+            user_re = re.compile(rf"(?i)\b{re.escape(username)}\b")
+            _USERNAME_RE_CACHE[username] = user_re
+        scrubbed = user_re.sub("[User]", scrubbed)
 
     return scrubbed
 
@@ -138,6 +145,16 @@ class SensoryEngine:
         self.current_window_title = ""
         self._was_afk = False
         self._suspended = False
+        self._pid_name_cache: dict[int, str] = {}
+        self._last_window_key = None
+        self._last_window_result: Optional[Tuple[str, str]] = None
+        self._broadcast_hub_getter = None
+        self._meeting_keywords = tuple(
+            k.lower() for k in getattr(self.config.tracker, "meeting_keywords", [])
+        )
+        self._meeting_processes = frozenset(
+            p.lower() for p in getattr(self.config.tracker, "meeting_processes", [])
+        )
         from core.power_events import PowerEventMonitor
         self._power_monitor = PowerEventMonitor(self._on_power_event)
 
@@ -159,19 +176,16 @@ class SensoryEngine:
         """Detect if foreground window is an active video conference or meeting."""
         proc = (proc_name or "").lower()
         title_lower = (title or "").lower()
-        meeting_kws = [k.lower() for k in getattr(self.config.tracker, "meeting_keywords", [])]
-        kw_hit = any(kw in title_lower for kw in meeting_kws)
+        kw_hit = any(kw in title_lower for kw in self._meeting_keywords)
 
         # Chat applications (e.g. Slack) only count as meetings when an active Huddle/Call is verified in title
         if proc in self.TITLE_CONFIRMED_PROCESSES or any(p in proc for p in self.TITLE_CONFIRMED_PROCESSES):
             return kw_hit
 
-        meeting_procs = [p.lower() for p in getattr(self.config.tracker, "meeting_processes", [])]
         # A foreground chat client is not proof of an active call. Require a
         # call-specific title as well; silent screen shares can still qualify.
-        call_markers = ("meeting", "google meet:", "huddle", "in call", "call in progress", "screen sharing", "meet.google.com")
-        known_process = proc in meeting_procs
-        return (known_process or kw_hit) and any(k in title_lower for k in call_markers)
+        known_process = proc in self._meeting_processes
+        return (known_process or kw_hit) and any(k in title_lower for k in _MEETING_CALL_MARKERS)
 
     def get_active_window_info(self) -> Tuple[str, str]:
         """Fetch foreground window process name and sanitized window title."""
@@ -180,32 +194,53 @@ class SensoryEngine:
             if not hwnd:
                 return "System", "Idle Desktop"
 
-            raw_title = _scrub_file_paths(win32gui.GetWindowText(hwnd).strip())
-            raw_title = re.sub(r"^\s*[\(\[]\d+[\)\]]\s*", "", raw_title).strip()
+            raw_window_text = win32gui.GetWindowText(hwnd).strip()
             _, pid = win32process.GetWindowThreadProcessId(hwnd)
             if pid <= 0:
-                return "System", raw_title or "Desktop"
+                cleaned_raw = _RE_TITLE_PREFIX.sub("", _scrub_file_paths(raw_window_text)).strip()
+                return "System", cleaned_raw or "Desktop"
 
-            try:
-                proc = psutil.Process(pid)
-                proc_name = proc.name()
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, psutil.Error):
-                proc_name = "Unknown"
+            policy = self.config.privacy
+            privacy_sig = (
+                len(policy.ignored_apps),
+                len(policy.ignored_titles),
+                len(policy.mask_titles),
+                len(policy.custom_title_masks),
+            )
+            win_key = (hwnd, pid, raw_window_text, privacy_sig)
+            if win_key == self._last_window_key and self._last_window_result is not None:
+                return self._last_window_result
+
+            proc_name = self._pid_name_cache.get(pid)
+            if proc_name is None:
+                try:
+                    proc = psutil.Process(pid)
+                    proc_name = proc.name()
+                    if len(self._pid_name_cache) >= 64:
+                        self._pid_name_cache.clear()
+                    self._pid_name_cache[pid] = proc_name
+                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, psutil.Error):
+                    proc_name = "Unknown"
+
+            raw_title = _RE_TITLE_PREFIX.sub("", _scrub_file_paths(raw_window_text)).strip()
 
             # Browser Title Debounce (50ms settle time to catch tab switches)
-            if proc_name.lower() in ("chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe"):
-                if raw_title != getattr(self, "_last_browser_title", ""):
+            if proc_name.lower() in _BROWSER_PROCS:
+                if raw_title != self._last_browser_title:
                     time.sleep(0.05)
                     try:
-                        raw_title = _scrub_file_paths(win32gui.GetWindowText(hwnd).strip())
-                        raw_title = re.sub(r"^\s*[\(\[]\d+[\)\]]\s*", "", raw_title).strip()
+                        raw_title = _RE_TITLE_PREFIX.sub(
+                            "", _scrub_file_paths(win32gui.GetWindowText(hwnd).strip())
+                        ).strip()
                     except Exception:
                         pass
                     self._last_browser_title = raw_title
 
-            from core.privacy import sanitize_title
-            masked_title = sanitize_title(proc_name, raw_title, self.config.privacy)
-            return proc_name, masked_title if masked_title is not None else "[Ignored Application]"
+            masked_title = sanitize_title(proc_name, raw_title, policy)
+            result = (proc_name, masked_title if masked_title is not None else "[Ignored Application]")
+            self._last_window_key = win_key
+            self._last_window_result = result
+            return result
 
         except Exception as e:
             return "System", f"Unknown ({e})"
@@ -332,8 +367,10 @@ class SensoryEngine:
     def _broadcast_tick(self, proc: str, title: str, elapsed_sec: int, is_afk: bool) -> None:
         """Forward tick to web SSE broadcast hub without blocking."""
         try:
-            from web.services.broadcast_hub import get_broadcast_hub
-            hub = get_broadcast_hub()
+            if self._broadcast_hub_getter is None:
+                from web.services.broadcast_hub import get_broadcast_hub
+                self._broadcast_hub_getter = get_broadcast_hub
+            hub = self._broadcast_hub_getter()
             if hub.client_count() > 0:
                 hub.broadcast_from_thread({
                     "type": "tick",
@@ -429,4 +466,4 @@ class SensoryEngine:
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=3.0)
         self._power_monitor.stop()
-        self.storage.flush()
+        self.storage.close()

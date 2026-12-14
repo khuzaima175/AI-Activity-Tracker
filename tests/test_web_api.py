@@ -41,6 +41,8 @@ class TestWebApi(unittest.TestCase):
         self.client = TestClient(self.app,base_url='http://127.0.0.1')
 
     def tearDown(self):
+        from core.history import HistoryStore
+        HistoryStore.close_all()
         self.test_dir.cleanup()
 
     @patch("web.routers.status.get_timeline_service")

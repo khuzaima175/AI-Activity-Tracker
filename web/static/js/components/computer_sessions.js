@@ -14,25 +14,34 @@ export function initSessionsViewer(currentContainer, historyContainer) {
   let visibleCount=30;
   let displayedSeconds=0;
   let liveSignature='';
+  let clockEl=null, secondsEl=null, stateBadgeEl=null;
+  let lastDisplayedMin='', lastDisplayedSec='', lastLiveState=null;
 
   function updateClock() {
+    if (document.hidden) return;
     const elapsed=Math.floor((performance.now()-receivedAt)/1000);
     const advancing=current && store.getState().connectionState==='connected';
     const extra=advancing?Math.min(elapsed,current.freshness_seconds || 0):0;
     const seconds=current?Math.max(displayedSeconds,(current.elapsed_seconds ?? current.span_seconds)+extra):0;
     if(current)displayedSeconds=seconds;
-    const display=currentContainer.querySelector('[data-session-clock]');
-    const small=currentContainer.querySelector('[data-session-seconds]');
-    if(display&&current){display.textContent=formatSessionDuration(seconds);small.textContent=`${String(seconds%60).padStart(2,'0')}s`;}
-    if(current){
+    if(clockEl&&current){
+      const nextMin=formatSessionDuration(seconds);
+      if(nextMin!==lastDisplayedMin){lastDisplayedMin=nextMin;clockEl.textContent=nextMin;}
+      const nextSec=`${String(seconds%60).padStart(2,'0')}s`;
+      if(nextSec!==lastDisplayedSec){lastDisplayedSec=nextSec;secondsEl.textContent=nextSec;}
+    }
+    if(current && store.getState().activeNavRoute==='sessions'){
       historyContainer.querySelectorAll('[data-history-live-clock]').forEach(element=>{if(element.dataset.historyLiveClock===current.id)element.textContent=formatSessionDuration(seconds);});
       const longest=historyContainer.querySelector('[data-history-longest]');
       if(longest)longest.textContent=formatSessionDuration(Math.max(Number(longest.dataset.historyLongest),seconds));
     }
-    const badge=currentContainer.querySelector('[data-session-state]');
-    if(badge&&current){
+    if(stateBadgeEl&&current){
       const live=advancing&&elapsed<current.freshness_seconds;
-      badge.textContent=live?'Live':'Updates paused';badge.classList.toggle('is-live',live);
+      if(live!==lastLiveState){
+        lastLiveState=live;
+        stateBadgeEl.textContent=live?'Live':'Updates paused';
+        stateBadgeEl.classList.toggle('is-live',live);
+      }
     }
   }
 
@@ -54,6 +63,12 @@ export function initSessionsViewer(currentContainer, historyContainer) {
       <div class="session-hero-bottom"><span>${shown?`${shown.active_percentage}% active · breaks included`:'Live time, separate from daily totals'}</span><button type="button" class="session-history-link">${state.activeNavRoute==='sessions'?'Overview':'Sessions'} ${renderIcon('chevron-right')}</button></div>
     </article>`;
     currentContainer.querySelector('.session-history-link').onclick=()=>store.setState({activeNavRoute:state.activeNavRoute==='sessions'?'today':'sessions'});
+    clockEl=currentContainer.querySelector('[data-session-clock]');
+    secondsEl=currentContainer.querySelector('[data-session-seconds]');
+    stateBadgeEl=currentContainer.querySelector('[data-session-state]');
+    lastDisplayedMin=clockEl?clockEl.textContent:'';
+    lastDisplayedSec=secondsEl?secondsEl.textContent:'';
+    lastLiveState=stateBadgeEl?stateBadgeEl.classList.contains('is-live'):null;
     updateClock();
   }
 
@@ -119,6 +134,20 @@ export function initSessionsViewer(currentContainer, historyContainer) {
     const key=JSON.stringify([state.activeNavRoute,state.selectedDate,state.sessionHistoryScope,state.dataRevision,state.liveStatusData?.current_session?.id]);
     if(key!==lastHistoryKey){lastHistoryKey=key;++request;if(state.activeNavRoute==='sessions')loadHistory();}
   });
-  setInterval(updateClock,1000);
-  setInterval(()=>{if(store.getState().activeNavRoute==='sessions')loadHistory();},30000);
+
+  let clockTimer=null, historyTimer=null;
+  function stopTimers() {
+    if(clockTimer){clearInterval(clockTimer);clockTimer=null;}
+    if(historyTimer){clearInterval(historyTimer);historyTimer=null;}
+  }
+  function startTimers() {
+    if(document.hidden)return;
+    if(!clockTimer)clockTimer=setInterval(updateClock,1000);
+    if(!historyTimer)historyTimer=setInterval(()=>{if(!document.hidden&&store.getState().activeNavRoute==='sessions')loadHistory();},30000);
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){stopTimers();}
+    else{updateClock();startTimers();}
+  });
+  startTimers();
 }

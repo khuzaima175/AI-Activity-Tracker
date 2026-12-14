@@ -56,31 +56,82 @@ function createGaugeSvg(scoreRatio = 0.8, color = '#5E6AD2') {
 }
 
 export function initMetricsCards(heroContainer, focusContainer, categoryContainer, topAppsContainer) {
-  let lastMetricsHash = '';
-  let lastActiveFilter = null;
+  let lastHeroHash = '';
+  let lastFocusHash = '';
+  let lastCategoryHash = '';
+  let lastTopAppsHash = '';
+  let lastSelectedDate = null;
+  const expandedApps = new Set();
+  let defaultExpandApplied = false;
+
+  function normalizeAppKey(raw) {
+    return String(raw || '').trim().toLowerCase().replace(/\.exe$/, '');
+  }
 
   function render(state) {
-    const { activeCategoryFilter } = state;
+    const { activeCategoryFilter, selectedDate } = state;
     const statusData = state.scopedStatusData || state.statusData;
     if (!statusData) return;
     heroContainer?.setAttribute('aria-busy', String(Boolean(state.isScopeLoading)));
+
+    if (selectedDate !== lastSelectedDate) {
+      lastSelectedDate = selectedDate;
+      expandedApps.clear();
+      defaultExpandApplied = false;
+    }
 
     const cog = statusData.cognitive_flow || {};
     const categories = statusData.categories || [];
     const topApps = statusData.top_apps || [];
 
-    // Perf guard: Only re-render if metrics aggregates or filter changed (skips 1s active_window ticks)
-    const metricsHash = JSON.stringify([statusData, state.focusScope]);
-    if (metricsHash === lastMetricsHash && activeCategoryFilter === lastActiveFilter) {
-      return;
-    }
-    lastMetricsHash = metricsHash;
-    lastActiveFilter = activeCategoryFilter;
+    const heroHash = JSON.stringify([
+      statusData.date,
+      statusData.total_formatted,
+      statusData.sessions?.length || 0,
+      statusData.active_work_formatted,
+      statusData.work_percentage,
+      statusData.afk_formatted,
+      statusData.afk_percentage,
+      statusData.gaming_formatted,
+      activeCategoryFilter === 'Gaming',
+    ]);
+
+    const focusHash = JSON.stringify([
+      cog.level,
+      cog.total_switches,
+      cog.flow_state_pct,
+      cog.switches_per_10m,
+      cog.balanced_pct,
+      cog.thrashing_pct,
+      cog.description,
+      cog.longest_flow_detail,
+      cog.longest_work_detail,
+      cog.unified_dev_formatted,
+      Math.floor((cog.editor_seconds || 0) / 60),
+      state.focusScope,
+    ]);
+
+    const categoryHash = JSON.stringify([
+      activeCategoryFilter,
+      categories.map((c) => [c.category, c.formatted, c.percentage]),
+    ]);
+
+    const topAppsHash = JSON.stringify([
+      selectedDate,
+      topApps.map((a) => [
+        a.name,
+        a.formatted,
+        a.minor_count,
+        a.minor_duration_formatted,
+        (a.primary_titles || []).map((pt) => [pt.title, pt.formatted]),
+      ]),
+    ]);
 
     // ------------------------------------------------------------------------
     // 1. Render KPI Row (4 Flat Stat Cards with Sparklines & Deltas)
     // ------------------------------------------------------------------------
-    if (heroContainer) {
+    if (heroContainer && heroHash !== lastHeroHash) {
+      lastHeroHash = heroHash;
       heroContainer.innerHTML = `
         <!-- Card 1: Tracked Span -->
         <div class="kpi-card">
@@ -98,7 +149,7 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
         </div>
 
         <!-- Card 2: Active Productive Work -->
-        <div class="kpi-card">
+        <div class="kpi-card has-kpi-bar" style="--kpi-pct: ${Math.min(1, Math.max(0, (statusData.work_percentage || 0) / 100)).toFixed(3)}; --kpi-bar-color: var(--cat-code);">
           <div class="kpi-top-row">
             <span class="kpi-label">Active Time</span>
             <span class="kpi-icon" style="color: var(--cat-code);">${renderIcon('code')}</span>
@@ -113,7 +164,7 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
         </div>
 
         <!-- Card 3: Away & Breaks -->
-        <div class="kpi-card">
+        <div class="kpi-card has-kpi-bar" style="--kpi-pct: ${Math.min(1, Math.max(0, (statusData.afk_percentage || 0) / 100)).toFixed(3)}; --kpi-bar-color: var(--cat-rest);">
           <div class="kpi-top-row">
             <span class="kpi-label">Away &amp; Screen Breaks</span>
             <span class="kpi-icon" style="color: var(--cat-rest);">${renderIcon('coffee')}</span>
@@ -151,7 +202,9 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
     // ------------------------------------------------------------------------
     // 2. Render Focus & Cognitive Stability Card
     // ------------------------------------------------------------------------
-    if (focusContainer) {
+    const focusSelectActive = focusContainer?.contains(document.activeElement) && document.activeElement?.tagName === 'SELECT';
+    if (focusContainer && focusHash !== lastFocusHash && !focusSelectActive) {
+      lastFocusHash = focusHash;
       let stateColor = 'var(--flow-balanced)';
       let stateBorder = 'rgba(70, 176, 154, 0.4)';
       let stateBg = 'rgba(70, 176, 154, 0.1)';
@@ -161,8 +214,8 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
       if (cleanLevel.includes('Deep') || cleanLevel.includes('Flow')) {
         chipIcon = 'activity';
         stateColor = 'var(--accent)';
-        stateBorder = 'rgba(94, 106, 210, 0.4)';
-        stateBg = 'rgba(94, 106, 210, 0.12)';
+        stateBorder = 'var(--accent-border)';
+        stateBg = 'var(--accent-soft)';
       } else if (cleanLevel.includes('Thrash') || cleanLevel.includes('Frag')) {
         chipIcon = 'zap-off';
         stateColor = 'var(--danger)';
@@ -255,7 +308,8 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
     // ------------------------------------------------------------------------
     // 3. Render Real-Time Category Allocation Card
     // ------------------------------------------------------------------------
-    if (categoryContainer) {
+    if (categoryContainer && categoryHash !== lastCategoryHash) {
+      lastCategoryHash = categoryHash;
       let catSegmentsHtml = '';
       let catLegendRowsHtml = '';
 
@@ -276,6 +330,7 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
 
         catLegendRowsHtml += `
           <div class="cat-legend-row ${isActiveFilter ? 'active-filter' : ''} ${activeCategoryFilter && !isActiveFilter ? 'filter-dimmed' : ''}"
+               style="--bar-pct: ${Math.min(1, Math.max(0, (cat.percentage || 0) / 100)).toFixed(3)}; --bar-color: ${meta.hex};"
                data-cat="${cat.category}"
                tabindex="0"
                role="button"
@@ -361,7 +416,17 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
     // ------------------------------------------------------------------------
     // 4. Render Top Applications Accordion Card
     // ------------------------------------------------------------------------
-    if (topAppsContainer) {
+    if (topAppsContainer && topAppsHash !== lastTopAppsHash) {
+      lastTopAppsHash = topAppsHash;
+
+      if (!defaultExpandApplied && topApps.length > 0) {
+        expandedApps.add(normalizeAppKey(topApps[0].name));
+        defaultExpandApplied = true;
+      }
+
+      const prevScrollEl = topAppsContainer.querySelector('.top-apps-scroll-wrapper');
+      const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
+
       const APP_NAMES = {
         chrome: 'Google Chrome',
         factorio: 'Factorio',
@@ -385,12 +450,14 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
       }
 
       let appCardsHtml = '';
+      const maxAppSec = Math.max(1, ...topApps.map((a) => a.duration_seconds || 0));
 
-      topApps.forEach((app, idx) => {
-        // Only top app expanded by default to keep the card compact and readable
-        const isExpanded = idx === 0;
+      topApps.forEach((app) => {
+        const appKey = normalizeAppKey(app.name);
+        const isExpanded = expandedApps.has(appKey);
         const displayName = formatAppName(app.name);
         const initial = displayName.charAt(0).toUpperCase();
+        const sharePct = Math.min(1, Math.max(0.03, (app.duration_seconds || 0) / maxAppSec)).toFixed(3);
 
         let childRowsHtml = '';
         if (app.primary_titles) {
@@ -424,8 +491,8 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
         }
 
         appCardsHtml += `
-          <div class="app-accordion-card ${isExpanded ? 'expanded' : ''}">
-            <div class="app-accordion-header">
+          <div class="app-accordion-card ${isExpanded ? 'expanded' : ''}" data-app-key="${escapeHtml(appKey)}">
+            <div class="app-accordion-header" style="--share-pct: ${sharePct};" role="button" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}">
               <div class="app-accordion-brand">
                 <div class="app-avatar-box">${initial}</div>
                 <span class="app-accordion-name">${escapeHtml(displayName)}</span>
@@ -462,14 +529,41 @@ export function initMetricsCards(heroContainer, focusContainer, categoryContaine
         </div>
       `;
 
+      const newScrollEl = topAppsContainer.querySelector('.top-apps-scroll-wrapper');
+      if (newScrollEl && prevScrollTop > 0) {
+        newScrollEl.scrollTop = prevScrollTop;
+      }
+
       const appsGrid = topAppsContainer.querySelector('#topAppsGrid');
       if (appsGrid) {
+        const toggleAppCard = (header) => {
+          const card = header.closest('.app-accordion-card');
+          if (!card) return;
+          const appKey = card.dataset.appKey;
+          const nowExpanded = card.classList.toggle('expanded');
+          header.setAttribute('aria-expanded', nowExpanded ? 'true' : 'false');
+          if (appKey) {
+            if (nowExpanded) {
+              expandedApps.add(appKey);
+            } else {
+              expandedApps.delete(appKey);
+            }
+          }
+        };
+
         appsGrid.addEventListener('click', (e) => {
           const header = e.target.closest('.app-accordion-header');
           if (header) {
-            const card = header.closest('.app-accordion-card');
-            if (card) {
-              card.classList.toggle('expanded');
+            toggleAppCard(header);
+          }
+        });
+
+        appsGrid.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            const header = e.target.closest('.app-accordion-header');
+            if (header) {
+              e.preventDefault();
+              toggleAppCard(header);
             }
           }
         });

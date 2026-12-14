@@ -5,14 +5,20 @@ activities semantically, computing the Focus Score, categorizing work vs. distra
 and generating the Executive Daily Audit Markdown report.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime
 import os
 from pathlib import Path
 import re
-from typing import Any, Dict, Optional
+import subprocess
+import sys
+import tempfile
+from typing import Any, Dict, Optional, TYPE_CHECKING
 
-from google import genai
+if TYPE_CHECKING:
+    from google import genai
 from core.config import AppConfig
 from core.distillation import distill_activity_data, build_audit_prompt
 from core.storage import ActivityStorage
@@ -41,13 +47,14 @@ class DailyAuditor:
 
     def _get_client(self) -> genai.Client:
         if self._client is None:
+            from google import genai
             api_key = self.config.ai.api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
             if not api_key:
                 raise ValueError("No Gemini API key found. Please set GEMINI_API_KEY in .env or config.json.")
             self._client = genai.Client(api_key=api_key)
         return self._client
 
-    def _call_gemini_with_fallback(self, prompt: str) -> str:
+    def _call_gemini_inproc(self, prompt: str) -> str:
         client = self._get_client()
         models_to_try = [
             self.config.ai.model,
@@ -74,6 +81,78 @@ class DailyAuditor:
                 last_error = e
 
         raise RuntimeError(f"All Gemini models failed. Last error: {last_error}")
+
+    def _call_gemini_with_fallback(self, prompt: str) -> str:
+        """Run Gemini SDK in a short-lived subprocess so ~48 MB of SDK imports are freed immediately after the audit."""
+        if self._client is not None or os.environ.get("TRACKER_INPROC_GEMINI") == "1":
+            return self._call_gemini_inproc(prompt)
+
+        req_bytes = json.dumps(
+            {
+                "prompt": prompt,
+                "api_key": getattr(self.config.ai, "api_key", None),
+                "model": getattr(self.config.ai, "model", None),
+                "fallback_model": getattr(self.config.ai, "fallback_model", None),
+                "additional_fallbacks": list(getattr(self.config.ai, "additional_fallbacks", [])),
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+
+        project_root = str(Path(__file__).resolve().parents[1])
+        existing_py_path = os.environ.get("PYTHONPATH", "")
+        env = {
+            **os.environ,
+            "PYTHONPATH": f"{project_root}{os.pathsep}{existing_py_path}" if existing_py_path else project_root,
+        }
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_path = Path(tmp_dir) / "audit_result.json"
+            try:
+                proc = subprocess.run(
+                    [sys.executable, "-m", "core.auditor", str(out_path)],
+                    input=req_bytes,
+                    capture_output=True,
+                    timeout=120,
+                    cwd=project_root,
+                    env=env,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except subprocess.TimeoutExpired as exc:
+                msg = f"Gemini audit worker timed out after {exc.timeout}s and was killed"
+                print(f"[DailyAuditor] ERROR: {msg}")
+                raise RuntimeError(msg) from exc
+
+            payload = None
+            if out_path.exists():
+                try:
+                    payload = json.loads(out_path.read_text(encoding="utf-8"))
+                except Exception as parse_err:
+                    msg = f"Gemini audit worker wrote invalid JSON ({parse_err})"
+                    print(f"[DailyAuditor] ERROR: {msg}")
+                    raise RuntimeError(msg) from parse_err
+
+            stdout_text = (proc.stdout or b"").decode("utf-8", errors="replace").strip()
+            if payload is None and stdout_text:
+                for line in reversed(stdout_text.splitlines()):
+                    line = line.strip()
+                    if line.startswith("{") and line.endswith("}"):
+                        try:
+                            payload = json.loads(line)
+                            break
+                        except Exception:
+                            continue
+
+            if isinstance(payload, dict):
+                if payload.get("ok") and payload.get("text"):
+                    return payload["text"].strip()
+                if payload.get("error"):
+                    print(f"[DailyAuditor] ERROR from worker: {payload['error']}")
+                    raise RuntimeError(payload["error"])
+
+            stderr_text = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+            msg = f"Gemini audit worker failed (exit {proc.returncode}): {stderr_text or stdout_text}"
+            print(f"[DailyAuditor] ERROR: {msg}")
+            raise RuntimeError(msg)
 
     def prepare_payload(self, data):
         clean = sanitize_day(data, self.config.privacy)
@@ -156,3 +235,45 @@ class DailyAuditor:
         # CLI audits have their own storage instance. They must never flush a
         # stale in-memory snapshot over the daemon's newer capture.
         return self.audit_day_data(current_data, checkpoint_only=True)
+
+
+def _run_subprocess_worker() -> None:
+    """Entrypoint for `python -m core.auditor [output_json_path]` subprocess worker."""
+    out_file = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    out_buf = sys.stdout.buffer
+    # Redirect print() and SDK stdout notices to stderr so stdout stays clean
+    sys.stdout = sys.stderr
+
+    def _emit(payload: Dict[str, Any]) -> None:
+        raw = json.dumps(payload, ensure_ascii=False)
+        if out_file is not None:
+            out_file.write_text(raw, encoding="utf-8")
+        else:
+            out_buf.write((raw + "\n").encode("utf-8"))
+            out_buf.flush()
+
+    try:
+        req = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        from core.config import load_config
+        cfg = load_config()
+        if "api_key" in req and req["api_key"] is not None:
+            cfg.ai.api_key = req["api_key"]
+        if req.get("model"):
+            cfg.ai.model = req["model"]
+        if req.get("fallback_model"):
+            cfg.ai.fallback_model = req["fallback_model"]
+        if req.get("additional_fallbacks"):
+            cfg.ai.additional_fallbacks = req["additional_fallbacks"]
+        auditor = DailyAuditor.__new__(DailyAuditor)
+        auditor.config = cfg
+        auditor.storage = None
+        auditor._client = None
+        text = auditor._call_gemini_inproc(req["prompt"])
+        _emit({"ok": True, "text": text})
+    except Exception as exc:
+        _emit({"ok": False, "error": str(exc)})
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    _run_subprocess_worker()

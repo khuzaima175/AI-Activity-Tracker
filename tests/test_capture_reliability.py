@@ -25,6 +25,8 @@ class CaptureReliabilityTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
+        from core.history import HistoryStore
+        self.addCleanup(HistoryStore.close_all)
         root = Path(self.directory.name)
         self.config = AppConfig(storage=StorageConfig(temp_file_path=root/'today.json',
             archive_folder=root/'archive', reports_folder=root/'reports'))
@@ -183,3 +185,65 @@ class CaptureReliabilityTests(unittest.TestCase):
                 engine._on_power_event('resume')
         self.assertFalse(engine._suspended)
         self.assertEqual(power_event_for_message(0x218, 7, 0), 'resume')
+
+    def test_startup_imports_do_not_eagerly_load_genai_or_requests(self):
+        code = (
+            "import sys; "
+            "import core.auditor, core.delivery, web.app; "
+            "loaded = [m for m in ('google.genai', 'requests') if m in sys.modules]; "
+            "sys.exit(1 if loaded else 0)"
+        )
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+
+    def test_subprocess_gemini_audit_keeps_genai_out_of_daemon_memory(self):
+        import sys
+        auditor = DailyAuditor(self.config, self.storage)
+        fake_res = Mock(returncode=0, stdout=json.dumps({"ok": True, "text": "# Audit\nFocus Score: 9/10"}).encode("utf-8"), stderr=b"")
+        with patch("core.auditor.subprocess.run", return_value=fake_res) as run_mock:
+            text = auditor._call_gemini_with_fallback("test prompt")
+        self.assertIn("Focus Score: 9/10", text)
+        self.assertEqual(run_mock.call_count, 1)
+        self.assertNotIn("google.genai", sys.modules)
+
+    def test_subprocess_worker_temp_file_timeout_and_delivery_isolation(self):
+        import sys
+        from core.delivery import DeliveryDispatcher
+        from core.auditor import AuditResult
+        auditor = DailyAuditor(self.config, self.storage)
+
+        # 1. Timeout raises clear RuntimeError
+        with patch("core.auditor.subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="auditor", timeout=120)):
+            with self.assertRaisesRegex(RuntimeError, "timed out"):
+                auditor._call_gemini_with_fallback("prompt")
+
+        # 2. Temp file output is preferred over polluted stdout
+        def fake_worker(cmd, **kwargs):
+            out_file = Path(cmd[3])
+            out_file.write_text(json.dumps({"ok": True, "text": "# Clean\nFocus Score: 10/10"}), encoding="utf-8")
+            return Mock(returncode=0, stdout=b"C-level fd1 noise not json\n", stderr=b"")
+
+        with patch("core.auditor.subprocess.run", side_effect=fake_worker):
+            self.assertIn("Focus Score: 10/10", auditor._call_gemini_with_fallback("prompt"))
+
+        # 3. DeliveryDispatcher uses subprocess when unmocked and keeps requests out of sys.modules
+        dispatcher = DeliveryDispatcher(self.config.delivery)
+        res = AuditResult(
+            date="2026-10-06",
+            focus_score="9",
+            report_markdown="# Audit",
+            report_path=self.config.storage.reports_folder / "report_2026-10-06.md",
+            summary_text="Summary",
+            distilled_data={"formatted_work_time": "1h", "formatted_afk_time": "0m"},
+        )
+
+        def fake_delivery_worker(cmd, **kwargs):
+            out_file = Path(cmd[3])
+            out_file.write_text(json.dumps({"ok": True, "statuses": {"discord": True}}), encoding="utf-8")
+            return Mock(returncode=0, stdout=b"", stderr=b"")
+
+        with patch("core.delivery.subprocess.run", side_effect=fake_delivery_worker) as deliv_mock:
+            statuses = dispatcher.dispatch(res)
+        self.assertEqual(statuses, {"discord": True})
+        self.assertEqual(deliv_mock.call_count, 1)
+        self.assertNotIn("requests", sys.modules)

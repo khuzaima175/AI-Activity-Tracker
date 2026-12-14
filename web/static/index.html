@@ -5,14 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>The Silent AI Daily Auditor — Executive Chronicle</title>
   <meta name="description" content="Local-first executive focus dashboard, real-time attention fragmentation metrics, and AI daily life chronicle for Windows." />
-  
+
   <!-- Core Design Tokens & Stylesheets -->
-  <link rel="stylesheet" href="/static/css/tokens.css?v=2.2" />
-  <link rel="stylesheet" href="/static/css/layout.css?v=2.2" />
-  <link rel="stylesheet" href="/static/css/components.css?v=2.2" />
-  <link rel="stylesheet" href="/static/css/dashboard.css?v=2.3" />
+  <link rel="stylesheet" href="/static/css/tokens.css?v=2.8" />
+  <link rel="stylesheet" href="/static/css/layout.css?v=2.8" />
+  <link rel="stylesheet" href="/static/css/components.css?v=2.8" />
+  <link rel="stylesheet" href="/static/css/dashboard.css?v=2.8" />
 </head>
 <body>
+  <!-- Atmospheric Backdrop Stage (GPU-composited, lazy-loaded single layer) -->
+  <div class="ambient-scene" id="ambientScene" aria-hidden="true">
+    <div class="ambient-scene-layer" data-layer="a"></div>
+    <div class="ambient-scene-layer" data-layer="b"></div>
+    <div class="ambient-scene-scrim"></div>
+  </div>
+
   <!-- Hidden Inline SVG Sprite Container -->
   <div id="svgSpriteContainer" style="position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none;" aria-hidden="true"></div>
 
@@ -29,25 +36,26 @@
       <!-- Main Scrollable Dashboard Content (max-width: 1280px) -->
       <main class="main-viewport" role="main">
         <div class="content-container">
-          <div class="overview-grid"><section id="currentSessionRoot" aria-label="Current computer session"></section>
-          <section class="kpi-grid" id="kpiCardsRoot" aria-label="Key Performance Indicators"></section>
+          <div class="overview-grid">
+            <section id="currentSessionRoot" aria-label="Current computer session"></section>
+            <section class="kpi-grid" id="kpiCardsRoot" aria-label="Key Performance Indicators"></section>
           </div>
           <section id="sessionsPageRoot" aria-label="Computer session history" hidden></section>
+          <section id="reportsPageRoot" aria-label="Executive chronicle reports" hidden></section>
           <div id="dashboardSections">
+            <!-- Day Ribbon: 48px Full-Width Chronological Biological Strip -->
+            <section class="day-ribbon-section" id="dayRibbonRoot" aria-label="Biological Day Activity Ribbon"></section>
+            <section id="goalsRoot" aria-label="Goals and budgets"></section>
 
-          <!-- Day Ribbon 🎗️: 48px Full-Width Chronological Biological Strip -->
-          <section class="day-ribbon-section" id="dayRibbonRoot" aria-label="Biological Day Activity Ribbon"></section>
-          <section id="goalsRoot" aria-label="Goals and budgets"></section>
-
-          <!-- Row 2: Operational Streams (Timeline Stream | Top Applications) -->
-          <div class="operations-row">
-            <section id="timelineRoot" aria-label="Chronological Timeline Stream"></section>
-            <section id="topAppsRoot" aria-label="Top Applications and Sessions"></section>
-          </div>
-          <div class="analytics-row">
-            <div id="focusCardRoot"></div>
-            <div id="categoryCardRoot"></div>
-          </div>
+            <!-- Row 2: Operational Streams (Timeline Stream | Top Applications) -->
+            <div class="operations-row">
+              <section id="timelineRoot" aria-label="Chronological Timeline Stream"></section>
+              <section id="topAppsRoot" aria-label="Top Applications and Sessions"></section>
+            </div>
+            <div class="analytics-row">
+              <div id="focusCardRoot"></div>
+              <div id="categoryCardRoot"></div>
+            </div>
           </div>
         </div>
       </main>
@@ -74,6 +82,6 @@
   <div class="sr-only" id="srLiveAnnouncer" aria-live="polite"></div>
 
   <!-- ES6 Bootstrap Module -->
-  <script type="module" src="/static/js/app.js?v=2.3"></script>
+  <script type="module" src="/static/js/app.js?v=2.8"></script>
 </body>
 </html>

@@ -26,6 +26,8 @@ class TestDashboardIntegrity(unittest.TestCase):
         self.service = TimelineService(self.config, self.storage)
 
     def tearDown(self):
+        from core.history import HistoryStore
+        HistoryStore.close_all()
         self.directory.cleanup()
 
     def test_word_boundaries_alias_precedence_and_exclusion(self):

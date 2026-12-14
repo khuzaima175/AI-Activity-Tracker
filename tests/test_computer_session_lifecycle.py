@@ -29,6 +29,8 @@ class TestComputerSessionLifecycle(unittest.TestCase):
         self.service=TimelineService(self.config,self.storage)
 
     def tearDown(self):
+        from core.history import HistoryStore
+        HistoryStore.close_all()
         self.directory.cleanup()
 
     def test_day_boundary_keeps_one_session_and_all_days_history(self):
@@ -52,6 +54,39 @@ class TestComputerSessionLifecycle(unittest.TestCase):
             selected=self.service.get_computer_sessions('today')
             self.assertEqual(selected['sessions'][0]['day_span_seconds'],300)
             self.assertEqual(selected['sessions'][0]['span_seconds'],600)
+
+    def test_single_day_sessions_do_not_load_or_cache_unrelated_history_days(self):
+        base = datetime(2026, 9, 1, 10, tzinfo=timezone.utc)
+        for day_idx in range(10):
+            dt = base + timedelta(days=day_idx)
+            d_str = dt.strftime('%Y-%m-%d')
+            self.storage.history.save_day({
+                'date': d_str,
+                'activities': {'Code.exe': {'Project': 300}},
+                'total_tracked_seconds': 300,
+                'afk_seconds': 0,
+                'timeline_blocks': [interval(dt, 300, f'blk-{day_idx}')],
+                'power_events': [],
+            })
+        today_dt = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+        self.storage.current_data.update(
+            date='2026-10-06',
+            activities={'Code.exe': {'Project': 300}},
+            total_tracked_seconds=300,
+            timeline_blocks=[interval(today_dt, 300, 'today-blk')],
+            power_events=[],
+        )
+        self.storage._dirty = True
+        self.storage.flush()
+        with patch('web.services.timeline_service.get_logical_date', return_value='2026-10-06'):
+            res = self.service.get_computer_sessions('today', all_dates=False)
+            self.assertEqual(len(res['sessions']), 1)
+            self.assertLessEqual(len(self.service._session_day_cache), 2)
+            for cached_entry in self.service._session_day_cache.values():
+                self.assertIsInstance(cached_entry[0], tuple)
+            all_res = self.service.get_computer_sessions('today', all_dates=True)
+            self.assertEqual(len(all_res['sessions']), 11)
+            self.assertLessEqual(len(self.service._session_day_cache), 6)
 
     def test_power_boundaries_are_persisted_and_break_app_merging(self):
         self.storage.record_activity('Code.exe','Project',5,force_flush=True)

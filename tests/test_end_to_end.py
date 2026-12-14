@@ -41,6 +41,8 @@ class TestEndToEndAudit(unittest.TestCase):
             self.addCleanup(mock_channel.stop)
 
     def tearDown(self):
+        from core.history import HistoryStore
+        HistoryStore.close_all()
         self.temp_dir.cleanup()
 
     @patch.object(DailyAuditor, "_call_gemini_with_fallback")

@@ -79,14 +79,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   initSessionsViewer(document.getElementById('currentSessionRoot'),document.getElementById('sessionsPageRoot'));
   initGoalsViewer(document.getElementById('goalsRoot'));
   initTimelineStream(document.getElementById('timelineRoot'));
-  initAuditViewer(document.getElementById('drawerRoot'));
+  initAuditViewer(document.getElementById('drawerRoot'), document.getElementById('reportsPageRoot'));
   initSettingsViewer(document.getElementById('settingsDrawerRoot'));
   store.subscribe(state=>{
-    const sessions=state.activeNavRoute==='sessions';
-    document.documentElement.dataset.view=sessions?'sessions':'dashboard';
-    document.getElementById('dashboardSections').hidden=sessions;
-    document.getElementById('sessionsPageRoot').hidden=!sessions;
-    document.getElementById('kpiCardsRoot').hidden=sessions;
+    const route = state.activeNavRoute;
+    const isSessions = route === 'sessions';
+    const isReports = route === 'reports';
+    document.documentElement.dataset.view = isReports ? 'reports' : isSessions ? 'sessions' : 'dashboard';
+    document.getElementById('dashboardSections').hidden = isSessions || isReports;
+    document.getElementById('sessionsPageRoot').hidden = !isSessions;
+    document.getElementById('reportsPageRoot').hidden = !isReports;
+    document.getElementById('kpiCardsRoot').hidden = isSessions || isReports;
   });
 
   // 3. Initial Data Loading (Parallelized)
@@ -123,13 +126,44 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // 5. Connect SSE Live Stream with Debounced rAF Batching
+  // 5. Connect SSE Live Stream with Debounced rAF Batching + Background-Tab Zero-Work Guard
   let tickPending = false;
   let latestPayload = null;
+  let timelineTickCounter = 0;
+  let lastTickWindowKey = '';
+  let pendingBackgroundSync = false;
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && pendingBackgroundSync) {
+      pendingBackgroundSync = false;
+      const { selectedDate, activeNavRoute } = store.getState();
+      const jobs = [
+        fetchStatus(selectedDate).catch(() => null),
+        fetchTimeline(selectedDate).catch(() => null),
+      ];
+      if (activeNavRoute === 'reports') {
+        jobs.push(fetchAuditReport(selectedDate).catch(() => null));
+      }
+      Promise.all(jobs).then(([status, timeline, audit]) => {
+        const patch = {};
+        if (status) {
+          patch.statusData = status;
+          if (selectedDate === 'today') patch.liveStatusData = status;
+        }
+        if (timeline) patch.timelineData = timeline;
+        if (audit) patch.auditReport = audit;
+        if (Object.keys(patch).length > 0) store.setState(patch);
+      });
+    }
+  });
 
   subscribeSSE(
     (payload) => {
       if (!payload) return;
+      if (document.hidden) {
+        pendingBackgroundSync = true;
+        return;
+      }
 
       const { selectedDate } = store.getState();
       if(payload.status)store.setState({liveStatusData:payload.status});
@@ -155,11 +189,22 @@ document.addEventListener('DOMContentLoaded', async () => {
             tickPending = false;
             if (!latestPayload) return;
 
+            const tickWinKey = `${latestPayload.process || ''}\0${latestPayload.title || ''}\0${Boolean(latestPayload.is_afk)}`;
+            const windowSwitched = tickWinKey !== lastTickWindowKey;
+            lastTickWindowKey = tickWinKey;
+            timelineTickCounter += 1;
+            const shouldRefreshTimeline = windowSwitched || timelineTickCounter >= 15;
+            if (shouldRefreshTimeline) {
+              timelineTickCounter = 0;
+            }
+
             const current = store.getState().statusData;
             if (current) {
               if (latestPayload.status) {
                 store.setState({ statusData: latestPayload.status });
-                if (store.getState().activeTimeRange || store.getState().activeCategoryFilter || store.getState().activeAppFilter) refreshScope();
+                if (shouldRefreshTimeline && (store.getState().activeTimeRange || store.getState().activeCategoryFilter || store.getState().activeAppFilter)) {
+                  refreshScope();
+                }
               } else {
                 const updated = { ...current };
                 const proc = latestPayload.process || 'System';
@@ -180,8 +225,8 @@ document.addEventListener('DOMContentLoaded', async () => {
               }
             }
 
-            // Periodically refresh timeline on today's view (every ~15 ticks)
-            if (store.getState().selectedDate === 'today') {
+            // Periodically refresh timeline on today's view (every ~15 ticks or on active window switch)
+            if (shouldRefreshTimeline && store.getState().selectedDate === 'today') {
               fetchTimeline('today')
                 .then((tl) => {
                   if (tl) store.setState({ timelineData: tl });
@@ -193,7 +238,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     },
     (connectionState) => {
-      store.setState({ connectionState });
+      if (!document.hidden) {
+        store.setState({ connectionState });
+      }
     }
   );
 });

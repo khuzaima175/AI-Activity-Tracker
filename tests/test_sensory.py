@@ -27,6 +27,8 @@ class TestSensoryEngine(unittest.TestCase):
 
     def tearDown(self):
         self.config_patch.stop()
+        from core.history import HistoryStore
+        HistoryStore.close_all()
         self.test_dir.cleanup()
     def test_get_idle_time_seconds(self):
         idle = get_idle_time_seconds()

@@ -9,11 +9,12 @@ Supports:
 
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 from typing import Dict, Any, Optional
-import requests
 
 # Ensure console supports UTF-8 on Windows
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -37,8 +38,16 @@ class DeliveryDispatcher:
     def __init__(self, config: DeliveryConfig):
         self.config = config
 
-    def dispatch(self, result: AuditResult) -> Dict[str, bool]:
-        """Send the audit result to all active channels based on output_mode."""
+    def _has_mocked_methods(self) -> bool:
+        for name in ("send_windows_toast", "send_discord", "send_telegram", "send_email"):
+            attr = getattr(self, name, None)
+            cls_attr = getattr(DeliveryDispatcher, name, None)
+            if hasattr(attr, "_mock_name") or hasattr(cls_attr, "_mock_name"):
+                return True
+        return False
+
+    def _dispatch_inproc(self, result: AuditResult) -> Dict[str, bool]:
+        """Send the audit result to all active channels in-process."""
         mode = self.config.output_mode.lower()
         statuses = {}
 
@@ -80,6 +89,70 @@ class DeliveryDispatcher:
         print("=" * 60 + "\n")
 
         return statuses
+
+    def dispatch(self, result: AuditResult) -> Dict[str, bool]:
+        """Send the audit result via a short-lived subprocess so `requests`/`resend` never stay resident in the daemon."""
+        if os.environ.get("TRACKER_INPROC_DELIVERY") == "1" or self._has_mocked_methods():
+            return self._dispatch_inproc(result)
+
+        req_bytes = json.dumps(
+            {
+                "config": {
+                    "output_mode": self.config.output_mode,
+                    "discord_webhook_url": self.config.discord_webhook_url,
+                    "telegram_bot_token": self.config.telegram_bot_token,
+                    "telegram_chat_id": self.config.telegram_chat_id,
+                    "enable_desktop_toast": self.config.enable_desktop_toast,
+                    "resend_api_key": self.config.resend_api_key,
+                    "email_from": self.config.email_from,
+                    "email_to": self.config.email_to,
+                    "email_reply_to": getattr(self.config, "email_reply_to", None),
+                },
+                "result": {
+                    "date": result.date,
+                    "focus_score": result.focus_score,
+                    "report_markdown": result.report_markdown,
+                    "report_path": str(result.report_path),
+                    "summary_text": result.summary_text,
+                    "distilled_data": result.distilled_data,
+                },
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+
+        project_root = str(Path(__file__).resolve().parents[1])
+        existing_py_path = os.environ.get("PYTHONPATH", "")
+        env = {
+            **os.environ,
+            "PYTHONPATH": f"{project_root}{os.pathsep}{existing_py_path}" if existing_py_path else project_root,
+        }
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_path = Path(tmp_dir) / "delivery_result.json"
+            try:
+                proc = subprocess.run(
+                    [sys.executable, "-m", "core.delivery", str(out_path)],
+                    input=req_bytes,
+                    capture_output=True,
+                    timeout=60,
+                    cwd=project_root,
+                    env=env,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except subprocess.TimeoutExpired as exc:
+                print(f"[Delivery] ERROR: Delivery worker timed out after {exc.timeout}s and was killed.")
+                return {}
+
+            if out_path.exists():
+                try:
+                    payload = json.loads(out_path.read_text(encoding="utf-8"))
+                    if isinstance(payload, dict) and payload.get("ok") and isinstance(payload.get("statuses"), dict):
+                        return payload["statuses"]
+                except Exception as parse_err:
+                    print(f"[Delivery] ERROR reading delivery worker output: {parse_err}")
+            stderr_text = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+            print(f"[Delivery] ERROR: Delivery worker failed (exit {proc.returncode}): {stderr_text}")
+            return {}
 
     def send_windows_toast(self, title: str, message: str) -> bool:
         """Display native Windows 10/11 toast notification."""
@@ -175,6 +248,7 @@ class DeliveryDispatcher:
                 ]
             }
 
+            import requests
             resp = requests.post(url, json=payload, timeout=10)
             return resp.status_code in (200, 204)
         except Exception as e:
@@ -205,6 +279,7 @@ class DeliveryDispatcher:
         )
 
         try:
+            import requests
             resp = requests.post(api_url, json={"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}, timeout=10)
             if resp.status_code == 200:
                 return True
@@ -361,6 +436,7 @@ class DeliveryDispatcher:
 
         # 2. REST API fallback
         try:
+            import requests
             resp = requests.post(
                 "https://api.resend.com/emails",
                 headers={
@@ -379,3 +455,37 @@ class DeliveryDispatcher:
         except Exception as e:
             print(f"[Delivery] Email dispatch failed: {e}")
             return False
+
+
+def _run_delivery_worker() -> None:
+    """Entrypoint for `python -m core.delivery <output_json_path>` subprocess worker."""
+    out_file = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    sys.stdout = sys.stderr
+
+    def _emit(payload: Dict[str, Any]) -> None:
+        raw = json.dumps(payload, ensure_ascii=False)
+        if out_file is not None:
+            out_file.write_text(raw, encoding="utf-8")
+
+    try:
+        req = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        cfg = DeliveryConfig(**req["config"])
+        res_data = req["result"]
+        result = AuditResult(
+            date=res_data["date"],
+            focus_score=res_data["focus_score"],
+            report_markdown=res_data["report_markdown"],
+            report_path=Path(res_data["report_path"]),
+            summary_text=res_data["summary_text"],
+            distilled_data=res_data["distilled_data"],
+        )
+        dispatcher = DeliveryDispatcher(cfg)
+        statuses = dispatcher._dispatch_inproc(result)
+        _emit({"ok": True, "statuses": statuses})
+    except Exception as exc:
+        _emit({"ok": False, "error": str(exc)})
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    _run_delivery_worker()

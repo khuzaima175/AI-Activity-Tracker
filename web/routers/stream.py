@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from typing import AsyncGenerator
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
@@ -27,6 +28,9 @@ async def sse_event_generator(request: Request) -> AsyncGenerator[str, None]:
         }, ensure_ascii=False)
         yield f"data: {init_json}\n\n"
 
+        last_status_push = time.monotonic()
+        last_window_key = None
+
         # 2. Stream live updates as SensoryEngine ticks
         while True:
             # Check if client disconnected
@@ -37,6 +41,12 @@ async def sse_event_generator(request: Request) -> AsyncGenerator[str, None]:
                 # Wait up to 15s for a broadcast tick
                 payload = await asyncio.wait_for(client_queue.get(), timeout=15.0)
                 if payload.get("type") == "tick":
+                    win_key = (payload.get("process"), payload.get("title"), bool(payload.get("is_afk")))
+                    now_mono = time.monotonic()
+                    if win_key == last_window_key and (now_mono - last_status_push) < 5.0:
+                        continue
+                    last_window_key = win_key
+                    last_status_push = now_mono
                     status = await asyncio.to_thread(timeline_service.get_status_payload,
                         active_window_info=payload)
                     payload = {**payload, "status": status.model_dump(),

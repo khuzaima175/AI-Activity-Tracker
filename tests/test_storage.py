@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import unittest.mock
 
 from core.config import StorageConfig
 from core.storage import ActivityStorage
@@ -22,6 +23,8 @@ class TestActivityStorage(unittest.TestCase):
         self.storage = ActivityStorage(self.config)
 
     def tearDown(self):
+        from core.history import HistoryStore
+        HistoryStore.close_all()
         self.test_dir.cleanup()
 
     def test_record_and_atomic_flush(self):
@@ -229,6 +232,191 @@ class TestActivityStorage(unittest.TestCase):
         hist_data = self.storage.get_data_for_date("2026-08-15")
         self.assertIsNotNone(hist_data)
         self.assertEqual(hist_data["total_tracked_seconds"], 1200)
+
+    def test_periodic_auto_flush_throttles_sqlite_mirror_and_uses_compact_json(self):
+        import math
+        self.assertTrue(math.isinf(self.storage._last_flush_time) and self.storage._last_flush_time < 0)
+        self.assertTrue(math.isinf(self.storage._last_mirror_time) and self.storage._last_mirror_time < 0)
+
+        with unittest.mock.patch.object(
+            self.storage.history,
+            "save_serialized_day",
+            wraps=self.storage.history.save_serialized_day,
+        ) as spy_mirror:
+            # First routine auto-flush writes compact JSON and mirrors to SQLite
+            self.storage.record_activity("Code.exe", "main.py", 1, force_flush=False)
+            self.assertEqual(spy_mirror.call_count, 1)
+            raw_json = self.config.temp_file_path.read_text(encoding="utf-8")
+            self.assertNotIn("\n", raw_json)
+
+            # 5 seconds later (< 15s JSON flush interval): stays dirty in memory, no disk write yet
+            self.storage._last_flush_time -= 5
+            self.storage.record_activity("Code.exe", "main.py", 1, force_flush=False)
+            self.assertTrue(self.storage._dirty)
+            self.assertEqual(self.storage.get_current_data()["total_tracked_seconds"], 2)
+
+            # 16 seconds since last JSON flush (> 15s JSON interval, < 60s SQLite mirror interval):
+            # flushes JSON to disk, but does NOT mirror to SQLite yet
+            self.storage._last_flush_time -= 11
+            self.storage.record_activity("Code.exe", "main.py", 1, force_flush=False)
+            self.assertFalse(self.storage._dirty)
+            self.assertEqual(spy_mirror.call_count, 1)
+            disk_data = json.loads(self.config.temp_file_path.read_text(encoding="utf-8"))
+            self.assertEqual(disk_data["total_tracked_seconds"], 3)
+
+            # Explicit flush() mirrors to SQLite immediately
+            self.storage._dirty = True
+            self.storage.flush()
+            self.assertEqual(spy_mirror.call_count, 2)
+
+    def test_flush_failure_keeps_dirty_true_until_successful_retry(self):
+        self.storage.record_activity("Code.exe", "main.py", 10, force_flush=True)
+        self.assertFalse(self.storage._dirty)
+
+        # Record a new tick without auto-flushing yet
+        self.storage.record_activity("Code.exe", "main.py", 5, force_flush=False)
+        self.assertTrue(self.storage._dirty)
+
+        # Simulate disk write/replace failure during flush()
+        with unittest.mock.patch("os.replace", side_effect=OSError("disk full")):
+            self.storage.flush()
+
+        # _dirty MUST remain True because the write did not complete
+        self.assertTrue(self.storage._dirty)
+
+        # Retry when disk recovers: flush succeeds and clears _dirty
+        self.storage.flush()
+        self.assertFalse(self.storage._dirty)
+        disk_data = json.loads(self.config.temp_file_path.read_text(encoding="utf-8"))
+        self.assertEqual(disk_data["total_tracked_seconds"], 15)
+
+    def test_concurrent_record_activity_and_flush_thread_safety(self):
+        import threading
+
+        errors = []
+        stop_event = threading.Event()
+
+        def writer():
+            try:
+                for i in range(150):
+                    self.storage.record_activity(f"App{i % 5}.exe", f"Window {i}", 1, force_flush=False)
+            except Exception as e:
+                errors.append(e)
+            finally:
+                stop_event.set()
+
+        def flusher():
+            try:
+                while not stop_event.is_set():
+                    self.storage.flush(mirror=True)
+            except Exception as e:
+                errors.append(e)
+
+        def reader():
+            try:
+                while not stop_event.is_set():
+                    snap = self.storage.get_current_data()
+                    _ = len(snap.get("timeline_blocks", []))
+            except Exception as e:
+                errors.append(e)
+
+        threads = [
+            threading.Thread(target=writer),
+            threading.Thread(target=flusher),
+            threading.Thread(target=reader),
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10)
+
+        self.assertEqual(errors, [])
+        self.storage.flush(mirror=True)
+        self.assertEqual(self.storage.get_current_data()["total_tracked_seconds"], 150)
+
+    def test_unflushed_ticks_have_zero_staleness_in_memory_and_timeline_service(self):
+        from core.config import AppConfig
+        from web.services.timeline_service import TimelineService
+
+        app_cfg = AppConfig(storage=self.config)
+        service = TimelineService(config=app_cfg, storage=self.storage)
+
+        # Initial flushed tick (10s)
+        from datetime import datetime, timedelta, timezone
+        self.storage.record_activity("Code.exe", "main.py", 10, force_flush=False)
+        self.storage.current_data["timeline_blocks"][0]["start_utc"] = (
+            datetime.now(timezone.utc) - timedelta(seconds=35)
+        ).isoformat()
+        self.storage._dirty = True
+        self.storage.flush(mirror=True)
+        self.assertFalse(self.storage._dirty)
+
+        # Second tick (+25s -> 35s total) within 15s window -> NOT flushed to temp_today.json or SQLite yet
+        self.storage.record_activity("Code.exe", "main.py", 25, force_flush=False)
+        self.assertTrue(self.storage._dirty)
+
+        # Disk file still has 10s, SQLite still has 10s:
+        disk_total = json.loads(self.config.temp_file_path.read_text(encoding="utf-8"))["total_tracked_seconds"]
+        sql_total = self.storage.history.read_day(self.storage._get_today_str())["total_tracked_seconds"]
+        self.assertEqual(disk_total, 10)
+        self.assertEqual(sql_total, 10)
+
+        # All in-process memory & web service paths must return 35s (0s lag):
+        self.assertEqual(self.storage.get_current_data()["total_tracked_seconds"], 35)
+        self.assertEqual(service.read_temp_today_resilient()["total_tracked_seconds"], 35)
+        self.assertEqual(service.get_status_payload().total_seconds, 35)
+        self.assertEqual(
+            service.get_timeline_payload().phases[0].items[0].duration_seconds,
+            35,
+        )
+        sessions = service.get_computer_sessions("today")
+        self.assertEqual(sessions["current_session"]["active_seconds"], 35)
+
+        # Repeated reads without a new mutation do not re-copy storage.current_data
+        with unittest.mock.patch("copy.deepcopy", wraps=__import__("copy").deepcopy) as spy_deepcopy:
+            _ = service._read_temp_today_resilient()
+            self.assertEqual(spy_deepcopy.call_count, 0)
+
+    def test_shutdown_power_event_mirrors_and_checkpoints_wal(self):
+        self.storage.record_activity("Code.exe", "main.py", 45, force_flush=False)
+        # Simulate another un-mirrored tick
+        self.storage.record_activity("Code.exe", "main.py", 15, force_flush=False)
+        self.assertTrue(self.storage._dirty)
+
+        # Windows WM_ENDSESSION -> record_power_event('shutdown')
+        self.storage.record_power_event("shutdown")
+        self.assertFalse(self.storage._dirty)
+        self.assertEqual(
+            self.storage.history.read_day(self.storage._get_today_str())["total_tracked_seconds"],
+            60,
+        )
+        wal_path = self.storage.history.path.with_name(self.storage.history.path.name + "-wal")
+        if wal_path.exists():
+            self.assertEqual(wal_path.stat().st_size, 0)
+
+    def test_suspend_closes_db_and_resume_reopens_and_persists_new_ticks(self):
+        self.storage.record_activity("Code.exe", "before_sleep.py", 15, force_flush=True)
+        self.assertIsNotNone(self.storage.history._conn)
+
+        # Suspend flushes, checkpoints WAL, closes DB connection, and clears cached day state
+        self.storage.record_power_event("suspend")
+        self.assertIsNone(self.storage.history._conn)
+        self.assertEqual(self.storage.history._cached_day_state, {})
+
+        # Resume and subsequent ticks cleanly reopen connection and persist new intervals
+        self.storage.record_power_event("resume")
+        self.storage.record_activity("Code.exe", "after_resume.py", 20, force_flush=True)
+        self.assertIsNotNone(self.storage.history._conn)
+
+        today_str = self.storage._get_today_str()
+        saved_day = self.storage.history.read_day(today_str)
+        self.assertEqual(saved_day["total_tracked_seconds"], 35)
+        with self.storage.history.connect() as db:
+            rows = db.execute(
+                "SELECT process, duration_seconds FROM intervals WHERE date=? ORDER BY duration_seconds",
+                (today_str,),
+            ).fetchall()
+        self.assertEqual(rows, [("Code.exe", 15), ("Code.exe", 20)])
 
 
 if __name__ == "__main__":

@@ -561,13 +561,13 @@ def release_pid_lock(pid_file: Path):
 def setup_fast_shutdown_handler(sensory: SensoryEngine, storage: ActivityStorage, pid_file: Optional[Path] = None):
     """Fast-flush handler on Windows: flush locally in <10ms, do NOT block on network."""
     import atexit
-    atexit.register(storage.flush)
+    atexit.register(storage.close)
     if pid_file:
         atexit.register(release_pid_lock, pid_file)
 
     def _flush_and_exit(signum=None, frame=None):
         try:
-            storage.flush()
+            storage.close()
         except Exception:
             pass
         if pid_file:

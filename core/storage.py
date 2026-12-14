@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import shutil
 import threading
+import time
 import uuid
 from typing import Any, Dict, List, Optional
 from core.config import StorageConfig
@@ -33,6 +34,9 @@ def get_logical_date(now: Optional[datetime] = None, cutoff_hour: int = 4) -> st
 class ActivityStorage:
     """Manages crash-safe, thread-safe local persistence for daily tracked activity."""
 
+    AUTO_FLUSH_INTERVAL_SECONDS = 15
+    AUTO_MIRROR_INTERVAL_SECONDS = 60
+
     def __init__(self, config: StorageConfig):
         self.config = config
         self.temp_file = config.temp_file_path
@@ -45,11 +49,14 @@ class ActivityStorage:
         self.archive_folder.mkdir(parents=True, exist_ok=True)
 
         self._lock = threading.RLock()
+        self._io_lock = threading.RLock()
         from core.history import HistoryStore
         self.history = HistoryStore(self.temp_file.parent / "history.sqlite3")
         self.current_data: Dict[str, Any] = self._load_or_initialize()
         self._dirty: bool = False
-        self._last_flush_time: float = 0.0
+        self._mutation_seq: int = 0
+        self._last_flush_time: float = float("-inf")
+        self._last_mirror_time: float = float("-inf")
         self._force_new_block = False
         events=self.current_data.get('power_events',[])
         if events:
@@ -130,6 +137,7 @@ class ActivityStorage:
         self.current_data = self._default_schema(today)
         self._force_new_block = True
         self._dirty = True
+        self._mutation_seq += 1
 
     def reload(self) -> Dict[str, Any]:
         """Reload the latest data from the temp file on disk into memory."""
@@ -310,10 +318,14 @@ class ActivityStorage:
                 )
 
             self._dirty = True
+            self._mutation_seq += 1
             self._force_new_block = False
+            now_mono = time.monotonic()
+            should_flush = force_flush or (now_mono - self._last_flush_time >= self.AUTO_FLUSH_INTERVAL_SECONDS)
+            should_mirror = force_flush or (now_mono - self._last_mirror_time >= self.AUTO_MIRROR_INTERVAL_SECONDS)
 
-            if force_flush or (now_local.timestamp() - self._last_flush_time >= 5):
-                self.flush()
+        if should_flush:
+            self.flush(mirror=should_mirror)
 
     def record_excluded(self, duration_seconds: int, force_flush: bool = False) -> None:
         """Persist anonymous continuity without retaining excluded app/title data.
@@ -339,9 +351,14 @@ class ActivityStorage:
             self.current_data["last_updated"] = datetime.now().isoformat()
             self.current_data["last_updated_utc"] = now.isoformat()
             self._dirty = True
-            self._force_new_block=False
-            if force_flush or (datetime.now().timestamp() - self._last_flush_time >= 5):
-                self.flush()
+            self._mutation_seq += 1
+            self._force_new_block = False
+            now_mono = time.monotonic()
+            should_flush = force_flush or (now_mono - self._last_flush_time >= self.AUTO_FLUSH_INTERVAL_SECONDS)
+            should_mirror = force_flush or (now_mono - self._last_mirror_time >= self.AUTO_MIRROR_INTERVAL_SECONDS)
+
+        if should_flush:
+            self.flush(mirror=should_mirror)
 
     def record_power_event(self, kind: str) -> None:
         if kind not in ('suspend','resume','shutdown','logoff'):
@@ -352,11 +369,18 @@ class ActivityStorage:
             self.current_data.setdefault('power_events',[]).append(event)
             self._force_new_block=True
             self._dirty=True
-            # Capture/recovery JSON is flushed before the optional SQLite mirror.
-            self.flush(mirror=False)
-            # A small global boundary record survives the logical-day rollover.
-            try:self.history.record_power_event(event)
-            except Exception:pass  # JSON already contains the recovery record.
+            self._mutation_seq += 1
+        # Capture/recovery JSON is flushed before the optional SQLite mirror.
+        self.flush(mirror=False)
+        # A small global boundary record survives the logical-day rollover.
+        try:
+            self.history.record_power_event(event)
+            if kind in ('shutdown', 'logoff', 'suspend'):
+                with self._lock:
+                    self._dirty = True
+                self.close()
+        except Exception:
+            pass  # JSON already contains the recovery record.
 
     def retroactive_reassign_last_window_to_afk(self, seconds: int) -> int:
         """Retroactively deduct seconds from the last active window and assign them to AFK.
@@ -421,10 +445,13 @@ class ActivityStorage:
             afk_dict[afk_title] = afk_dict.get(afk_title, 0) + to_reassign
 
             # 4. Append or extend AFK timeline block
-            time_str = datetime.now().strftime("%H:%M")
+            now_local = datetime.now()
+            now_utc = datetime.now(timezone.utc)
+            time_str = now_local.strftime("%H:%M")
             if blocks and blocks[-1]["process"] == "AFK":
                 blocks[-1]["duration_seconds"] += to_reassign
                 blocks[-1]["end"] = time_str
+                blocks[-1]["end_utc"] = now_utc.isoformat()
             else:
                 blocks.append(
                     {
@@ -440,30 +467,52 @@ class ActivityStorage:
                     }
                 )
 
+            self.current_data["last_updated"] = now_local.isoformat()
+            self.current_data["last_updated_utc"] = now_utc.isoformat()
             self._dirty = True
-            self.flush()
-            return to_reassign
+            self._mutation_seq += 1
+
+        self.flush()
+        return to_reassign
 
     def flush(self, *, mirror=True) -> None:
         """Atomically persist current data to temp_today.json using temp file + os.replace."""
         with self._lock:
             if not self._dirty and self.temp_file.exists():
                 return
+            self.history.identified(self.current_data, copy_data=False)
+            seq = self._mutation_seq
+            date_str = self.current_data["date"]
+            order_tuple = snapshot_order(self.current_data)
+            payload = json.dumps(self.current_data, ensure_ascii=False, separators=(",", ":"))
+            interval_rows = (
+                [
+                    (b["id"], b.get("start_utc"), b.get("end_utc"), b.get("process"), b.get("duration_seconds", 0))
+                    for b in self.current_data.get("timeline_blocks", [])
+                ]
+                if mirror
+                else None
+            )
 
+        with self._io_lock:
             temp_swap = self.temp_file.with_name(f"{self.temp_file.name}.tmp")
             try:
-                snapshot = copy.deepcopy(self.current_data)
                 with open(temp_swap, "w", encoding="utf-8") as f:
-                    json.dump(snapshot, f, indent=2, ensure_ascii=False)
+                    f.write(payload)
                     f.flush()
                     os.fsync(f.fileno())
 
                 # Atomic swap on Windows
                 os.replace(temp_swap, self.temp_file)
                 if mirror:
-                    self.history.save_day(snapshot)
-                self._dirty = False
-                self._last_flush_time = datetime.now().timestamp()
+                    self.history.save_serialized_day(date_str, payload, order_tuple, interval_rows)
+                with self._lock:
+                    now_mono = time.monotonic()
+                    self._last_flush_time = now_mono
+                    if mirror:
+                        self._last_mirror_time = now_mono
+                    if self._mutation_seq == seq:
+                        self._dirty = False
             except Exception as e:
                 print(f"[Storage] Error during atomic flush to {self.temp_file}: {e}")
                 if temp_swap.exists():
@@ -471,6 +520,14 @@ class ActivityStorage:
                         temp_swap.unlink()
                     except Exception:
                         pass
+
+    def close(self) -> None:
+        """Flush pending state, run WAL checkpoint(TRUNCATE), and close DB connection."""
+        self.flush(mirror=True)
+        try:
+            self.history.close()
+        except Exception:
+            pass
 
     def archive_day(self, data: Optional[Dict[str, Any]] = None, *, checkpoint_only=False) -> Path:
         """Archive audited data.
@@ -491,22 +548,28 @@ class ActivityStorage:
 
             if checkpoint_only:
                 return archive_path
+            need_flush = False
             # Only update self.current_data if the archived day is the active day in memory
             if self.current_data.get("date") == day_date:
                 if day_date != today_str:
                     # Concluded day that was active in memory: reset local tracking state for today
                     self.current_data = self._default_schema()
                     self._dirty = True
-                    self.flush()
+                    self._mutation_seq += 1
+                    need_flush = True
                 else:
                     # In-progress day checkpoint (e.g. 21:00 auto-audit):
                     # Mark audited=True so we know an audit occurred, but PRESERVE tracking!
                     self.current_data["audited"] = True
                     self.current_data['audited_tracked_seconds'] = target_data['audited_tracked_seconds']
                     self._dirty = True
-                    self.flush()
+                    self._mutation_seq += 1
+                    need_flush = True
 
-            return archive_path
+        if need_flush:
+            self.flush()
+
+        return archive_path
 
     def get_current_data(self) -> Dict[str, Any]:
         """Return a thread-safe deep copy of the current tracked metrics."""

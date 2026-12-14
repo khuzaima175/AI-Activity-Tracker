@@ -31,6 +31,12 @@
   --bg-2: #17171B;            /* Raised (rows, inputs) */
   --bg-3: #1E1E24;            /* Hover states */
 
+  /* Backdrop-aware matte surfaces (zero blur cost) */
+  --surface-chrome: rgba(11, 11, 13, 0.88);
+  --surface-card: rgba(18, 18, 21, 0.90);
+  --surface-raised: rgba(23, 23, 27, 0.94);
+  --scrim-bg: rgba(10, 10, 13, 0.64);
+
   /* Hairlines — The only borders you need */
   --border-1: rgba(255, 255, 255, 0.06);
   --border-2: rgba(255, 255, 255, 0.11);   /* Hover / active */
@@ -44,6 +50,7 @@
   --accent: #5E6AD2;
   --accent-hover: #6E79E0;
   --accent-soft: rgba(94, 106, 210, 0.14);
+  --accent-border: rgba(94, 106, 210, 0.36);
 
   /* Semantic Category Colors — Desaturated, used for dots, rails & bars ONLY */
   --cat-code:    #5B8DEF;     /* Code & Engineering */
@@ -80,7 +87,7 @@
   /* Elevation: Borders do the work, shadows are whisper-quiet */
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.35);  /* Drawers / modals only */
-  --bevel-top: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --bevel-top: inset 0 1px 0 rgba(255, 255, 255, 0.045);
   --card-shadow: var(--bevel-top), var(--shadow-1);
 
   /* Typography Stacks */
@@ -91,6 +98,64 @@
   --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
   --transition-normal: 200ms cubic-bezier(0.16, 1, 0.3, 1);
   --transition-sheet: 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-executive: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Curated Dark Surface Palettes */
+html[data-theme="dark"][data-palette="warm-stone"] {
+  --bg-0: #0E0D0C;
+  --bg-1: #161413;
+  --bg-2: #1D1A18;
+  --bg-3: #26221F;
+  --surface-chrome: rgba(14, 13, 12, 0.88);
+  --surface-card: rgba(22, 20, 19, 0.90);
+  --surface-raised: rgba(29, 26, 24, 0.94);
+  --scrim-bg: rgba(13, 12, 11, 0.64);
+  --text-1: #EFECE7;
+  --text-2: #A69F95;
+  --text-3: #7A736B;
+  --border-1: rgba(255, 248, 238, 0.07);
+  --border-2: rgba(255, 248, 238, 0.13);
+}
+
+html[data-theme="dark"][data-palette="arctic-slate"] {
+  --bg-0: #090C11;
+  --bg-1: #10151E;
+  --bg-2: #161D29;
+  --bg-3: #1E2736;
+  --surface-chrome: rgba(9, 12, 17, 0.88);
+  --surface-card: rgba(16, 21, 30, 0.90);
+  --surface-raised: rgba(22, 29, 41, 0.94);
+  --scrim-bg: rgba(8, 11, 16, 0.62);
+  --text-1: #EAEFF6;
+  --text-2: #98A5B8;
+  --text-3: #6C7A8F;
+  --border-1: rgba(220, 235, 255, 0.07);
+  --border-2: rgba(220, 235, 255, 0.13);
+}
+
+html[data-theme="dark"][data-palette="pine-carbon"] {
+  --bg-0: #090D0C;
+  --bg-1: #101715;
+  --bg-2: #16201D;
+  --bg-3: #1E2B27;
+  --surface-chrome: rgba(9, 13, 12, 0.88);
+  --surface-card: rgba(16, 23, 21, 0.90);
+  --surface-raised: rgba(22, 32, 29, 0.94);
+  --scrim-bg: rgba(8, 12, 11, 0.64);
+  --text-1: #E9F0ED;
+  --text-2: #97A9A3;
+  --text-3: #6C7E78;
+  --border-1: rgba(220, 245, 236, 0.07);
+  --border-2: rgba(220, 245, 236, 0.13);
+}
+
+/* Solid surfaces when backdrop is disabled (zero alpha compositing) */
+html[data-backdrop="none"] {
+  --surface-chrome: var(--bg-0);
+  --surface-card: var(--bg-1);
+  --surface-raised: var(--bg-2);
 }
 
 /* Universal Sleek Dark Scrollbar */
@@ -120,12 +185,28 @@
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
+
 [data-theme="light"] {
   color-scheme: light;
-  --bg-0:#f7f8fa;--bg-1:#ffffff;--bg-2:#f0f2f6;--bg-3:#e5e9f0;
-  --text-1:#17212f;--text-2:#3f4c60;--text-3:#59687e;
-  --border-1:rgba(23,33,47,.15);--border-2:rgba(23,33,47,.24);
-  --danger:#b42318;--ok:#147d56;
-  --card-shadow:0 2px 8px rgba(23,33,47,.04);
+  --bg-0: #f7f8fa;
+  --bg-1: #ffffff;
+  --bg-2: #f0f2f6;
+  --bg-3: #e5e9f0;
+  --surface-chrome: rgba(247, 248, 250, 0.92);
+  --surface-card: rgba(255, 255, 255, 0.94);
+  --surface-raised: rgba(240, 242, 246, 0.96);
+  --scrim-bg: rgba(247, 248, 250, 0.86);
+  --text-1: #17212f;
+  --text-2: #3f4c60;
+  --text-3: #59687e;
+  --border-1: rgba(23, 33, 47, 0.15);
+  --border-2: rgba(23, 33, 47, 0.24);
+  --danger: #b42318;
+  --ok: #147d56;
+  --bevel-top: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --card-shadow: 0 2px 8px rgba(23, 33, 47, 0.05);
 }
-[data-theme="dark"] { color-scheme: dark; }
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}

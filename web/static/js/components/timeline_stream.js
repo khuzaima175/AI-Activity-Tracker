@@ -23,7 +23,7 @@ export function initTimelineStream(containerEl) {
   let visibleCount = CHUNK_SIZE;
   let observer = null;
   let flattenedRows = [];
-  let lastTimelineData = null;
+  let lastTimelineHash = '';
   let lastActiveFilter = null;
   let lastActiveAppFilter = null;
   let lastTimelineDensity = null;
@@ -45,10 +45,11 @@ export function initTimelineStream(containerEl) {
   function render(state, force = false) {
     const { activeCategoryFilter, activeAppFilter, timelineDensity, selectedDate } = state;
     const timelineData = state.scopedTimelineData || state.timelineData;
+    const timelineHash = timelineData ? JSON.stringify(timelineData) : '';
 
     // Check if relevant timeline state actually changed (avoids 1s tick destruction)
     if (!force &&
-        timelineData === lastTimelineData &&
+        timelineHash === lastTimelineHash &&
         activeCategoryFilter === lastActiveFilter &&
         activeAppFilter === lastActiveAppFilter &&
         timelineDensity === lastTimelineDensity &&
@@ -63,7 +64,7 @@ export function initTimelineStream(containerEl) {
       }
     }
 
-    lastTimelineData = timelineData;
+    lastTimelineHash = timelineHash;
     lastActiveFilter = activeCategoryFilter;
     lastActiveAppFilter = activeAppFilter;
     lastTimelineDensity = timelineDensity;

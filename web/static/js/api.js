@@ -59,8 +59,20 @@ class LocalTransport {
   subscribeSSE(onMessage, onStatusChange) {
     let eventSource = null;
     let reconnectTimer = null;
+    let hideTimer = null;
+    let closed = false;
+
+    function disconnect() {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+    }
 
     function connect() {
+      if (closed || document.hidden) return;
       if (eventSource) {
         eventSource.close();
       }
@@ -82,18 +94,41 @@ class LocalTransport {
       };
 
       eventSource.onerror = () => {
+        disconnect();
+        if (document.hidden || closed) return;
         if (onStatusChange) onStatusChange('connecting');
-        eventSource.close();
-        clearTimeout(reconnectTimer);
         reconnectTimer = setTimeout(connect, 3000);
       };
     }
 
-    connect();
+    function handleVisibility() {
+      if (closed) return;
+      if (document.hidden) {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+          if (document.hidden && !closed) {
+            disconnect();
+          }
+        }, 2000);
+      } else {
+        clearTimeout(hideTimer);
+        hideTimer = null;
+        if (!eventSource) {
+          connect();
+        }
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    if (!document.hidden) {
+      connect();
+    }
 
     return () => {
-      clearTimeout(reconnectTimer);
-      if (eventSource) eventSource.close();
+      closed = true;
+      clearTimeout(hideTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      disconnect();
     };
   }
 }

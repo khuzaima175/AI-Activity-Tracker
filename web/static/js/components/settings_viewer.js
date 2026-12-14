@@ -4,10 +4,12 @@
  */
 
 import { store, renderIcon, escapeHtml } from '../state.js';
-import { applyAppearance } from './appearance.js';
+import { PALETTE_OPTIONS, BACKDROP_OPTIONS, ACCENT_TOKENS, getAppearance, setAppearance } from './appearance.js';
 
 export function initSettingsViewer(containerEl) {
   if (!containerEl) return;
+
+  let lastSettingsHash = '';
 
   function closeSettings() {
     store.setState({ isSettingsOpen: false });
@@ -21,8 +23,19 @@ export function initSettingsViewer(containerEl) {
   });
 
   function render(state) {
-    const { isSettingsOpen, statusData, timelineData, selectedDate } = state;
+    const { isSettingsOpen, statusData, selectedDate } = state;
     const settings = statusData?.settings || {};
+    const settingsHash = JSON.stringify([isSettingsOpen, settings, selectedDate]);
+    if (settingsHash === lastSettingsHash) {
+      return;
+    }
+    if (isSettingsOpen && containerEl.contains(document.activeElement) && document.activeElement?.tagName === 'SELECT') {
+      return;
+    }
+    lastSettingsHash = settingsHash;
+    containerEl.setAttribute('aria-hidden', String(!isSettingsOpen));
+    const prevBody = containerEl.querySelector('.settings-body');
+    const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
     const activeClass = isSettingsOpen ? 'active' : '';
 
     containerEl.innerHTML = `
@@ -40,7 +53,10 @@ export function initSettingsViewer(containerEl) {
         <div class="settings-body">
           <div class="settings-section-card"><div class="settings-section-title">Appearance &amp; navigation</div>
             <div class="settings-row"><label for="themePreference">Theme</label><select id="themePreference"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select></div>
-            <div class="settings-row"><label for="accentPreference">Accent</label><select id="accentPreference"><option value="violet">Violet</option><option value="blue">Blue</option><option value="teal">Teal</option></select></div>
+            <div class="settings-row"><label for="palettePreference">Surface Palette</label><select id="palettePreference">${PALETTE_OPTIONS.map((p) => `<option value="${p.id}">${p.label}</option>`).join('')}</select></div>
+            <div class="settings-row"><label for="accentPreference">Accent</label><select id="accentPreference">${Object.entries(ACCENT_TOKENS).map(([id, tok]) => `<option value="${id}">${tok.label}</option>`).join('')}</select></div>
+            <div class="settings-row"><label for="backdropPreference">Atmospheric Backdrop</label><select id="backdropPreference">${BACKDROP_OPTIONS.map((b) => `<option value="${b.id}">${b.label}</option>`).join('')}</select></div>
+            <div class="settings-row"><label for="motionPreference">Backdrop Motion</label><select id="motionPreference"><option value="ambient">Ambient (Auto-pauses)</option><option value="still">Still (0-frame static)</option></select></div>
             <div class="settings-row"><span>Command palette</span><span>Ctrl+K / Cmd+K</span></div>
           </div>
           <!-- Section 1: Sensory Engine -->
@@ -131,10 +147,44 @@ export function initSettingsViewer(containerEl) {
         </div>
       </aside>
     `;
-    const theme=containerEl.querySelector('#themePreference'),accent=containerEl.querySelector('#accentPreference');
-    theme.value=localStorage.getItem('agy_theme') || 'system';accent.value=localStorage.getItem('agy_accent') || 'violet';
-    theme.onchange=()=>{localStorage.setItem('agy_theme',theme.value);applyAppearance();};
-    accent.onchange=()=>{localStorage.setItem('agy_accent',accent.value);applyAppearance();};
+    const theme = containerEl.querySelector('#themePreference');
+    const palette = containerEl.querySelector('#palettePreference');
+    const accent = containerEl.querySelector('#accentPreference');
+    const backdropEl = containerEl.querySelector('#backdropPreference');
+    const motion = containerEl.querySelector('#motionPreference');
+
+    const syncControls = () => {
+      const cur = getAppearance();
+      if (theme) theme.value = cur.theme;
+      if (palette) palette.value = cur.palette;
+      if (accent) accent.value = cur.accent;
+      if (backdropEl) backdropEl.value = cur.backdrop;
+      if (motion) motion.value = cur.motion;
+    };
+    syncControls();
+
+    if (theme) theme.onchange = () => setAppearance({ theme: theme.value });
+    if (palette) palette.onchange = () => setAppearance({ palette: palette.value });
+    if (accent) accent.onchange = () => setAppearance({ accent: accent.value });
+    if (backdropEl) backdropEl.onchange = () => setAppearance({ backdrop: backdropEl.value });
+    if (motion) motion.onchange = () => setAppearance({ motion: motion.value });
+
+    if (!containerEl.dataset.appearanceSynced) {
+      containerEl.dataset.appearanceSynced = '1';
+      window.addEventListener('agy:appearancechange', () => {
+        const cur = getAppearance();
+        const t = containerEl.querySelector('#themePreference');
+        const p = containerEl.querySelector('#palettePreference');
+        const a = containerEl.querySelector('#accentPreference');
+        const b = containerEl.querySelector('#backdropPreference');
+        const m = containerEl.querySelector('#motionPreference');
+        if (t) t.value = cur.theme;
+        if (p) p.value = cur.palette;
+        if (a) a.value = cur.accent;
+        if (b) b.value = cur.backdrop;
+        if (m) m.value = cur.motion;
+      });
+    }
 
     // Event Bindings
     const backdrop = containerEl.querySelector('#settingsBackdrop');
@@ -146,23 +196,29 @@ export function initSettingsViewer(containerEl) {
     const exportBtn = containerEl.querySelector('#exportDataBtn');
     if (exportBtn) {
       exportBtn.onclick = () => {
+        const curState = store.getState();
         const dataToExport = {
-          date: selectedDate,
-          status: statusData,
-          timeline: timelineData,
+          date: curState.selectedDate,
+          status: curState.statusData,
+          timeline: curState.timelineData,
           exported_at: new Date().toISOString(),
         };
         const blob = new Blob([JSON.stringify(dataToExport, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `silent_auditor_export_${selectedDate}.json`;
+        a.download = `silent_auditor_export_${curState.selectedDate}.json`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        store.showToast(`Exported ${selectedDate} data`, 'ok');
+        store.showToast(`Exported ${curState.selectedDate} data`, 'ok');
       };
+    }
+
+    const newBody = containerEl.querySelector('.settings-body');
+    if (newBody && prevScrollTop > 0) {
+      newBody.scrollTop = prevScrollTop;
     }
   }
 

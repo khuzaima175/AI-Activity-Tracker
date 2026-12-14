@@ -66,6 +66,23 @@ class TestWebStaticDesignSystem(unittest.TestCase):
         self.assertIn('id="drawerRoot"', index_html)
         self.assertIn('id="settingsDrawerRoot"', index_html)
 
+    def test_top_apps_accordion_preserves_expanded_state_across_live_ticks(self):
+        metrics_js = (STATIC_DIR / "js" / "components" / "metrics_card.js").read_text(encoding="utf-8")
+        self.assertNotIn("const isExpanded = idx === 0;", metrics_js)
+        self.assertNotIn("JSON.stringify([statusData, state.focusScope])", metrics_js)
+        self.assertIn("expandedApps", metrics_js)
+        self.assertIn("data-app-key=", metrics_js)
+        self.assertIn("aria-expanded=", metrics_js)
+
+    def test_drawers_and_timeline_guarded_against_per_tick_dom_reset(self):
+        app_js = (STATIC_DIR / "js" / "app.js").read_text(encoding="utf-8")
+        settings_js = (STATIC_DIR / "js" / "components" / "settings_viewer.js").read_text(encoding="utf-8")
+        audit_js = (STATIC_DIR / "js" / "components" / "audit_viewer.js").read_text(encoding="utf-8")
+        self.assertIn("shouldRefreshTimeline", app_js)
+        self.assertIn("timelineTickCounter", app_js)
+        self.assertIn("lastSettingsHash", settings_js)
+        self.assertIn("lastAuditHash", audit_js)
+
 
 if __name__ == "__main__":
     unittest.main()
