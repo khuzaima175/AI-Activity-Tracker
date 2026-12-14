@@ -211,17 +211,18 @@ The local web interface (`http://127.0.0.1:8420`) is designed with pure web stan
 ```
 
 #### Key Dashboard Capabilities:
-- **Live Current Session Hero:** Displays a live ticking seconds clock, session start time, and active percentage via Server-Sent Events (SSE). It continues ticking even when you navigate back to inspect previous dates, and cleanly pauses if the tracker disconnects.
-- **Dedicated Sessions Tab:** Explores all historical computer sessions across dates, showing expandable active/away/gaming breakdowns, top apps, and direct timeline drill-down links.
-- **Interactive 24-Hour Day Ribbon:** Visualizes your entire day at a glance. Supports drag-to-select range exploration, custom time inputs, and synchronized tooltips. Selecting a range dynamically filters KPIs, category distributions, and top applications.
+- **Live Current Session Hero:** Displays a live ticking seconds clock, session start time, and active percentage via Server-Sent Events (SSE), isolated with CSS `contain: strict` and deduplicated DOM writes so ticking seconds never trigger card reflows. It continues ticking when reviewing previous dates and pauses if tracker updates stop.
+- **Dedicated Sessions & Reports Tabs:** The sidebar stays streamlined (`Today`, `Timeline`, `Sessions`, `Reports`), while **Settings** lives in a subtle top-right gear icon (`#settingsTopBtn`). **Sessions** explores computer sessions across dates; **Reports** provides a full-page editorial chronicle view with date switching, focus score badge, Copy Markdown, Download `.md`, and on-demand Audit triggering.
+- **Interactive 24-Hour Day Ribbon:** Visualizes your entire day at a glance with a GPU-efficient `Now` marker (zero `box-shadow` repaint loops). Supports drag-to-select range exploration, custom time inputs, and synchronized tooltips that filter KPIs, category distributions, and top applications.
 - **Non-Destructive Corrections & Future Rules:**
   - Need to fix a categorization? Change an interval's category or work intent with instant **Undo** capability.
   - **Category and Work Intent are decoupled:** A YouTube tutorial can be classified as *Media & Streaming* while still counting toward *Work Time*, without counting all YouTube videos as work.
   - Save rules that automatically apply to future matching intervals.
 - **Daily Goals & Gaming Budgets:** Set whole-day targets for total work time, deep work blocks ($\ge 25$ minutes), or set strict gaming budget caps with duplicate prevention.
 - **3-Minute Single-Use Audit Preview:** Clicking **Audit Now** generates an expiring, masked snapshot preview showing you exactly what prompt and destinations will be used before any data is transmitted to Gemini.
-- **Command Palette (`Ctrl+K` / `Cmd+K`):** Quickly switch dates, toggle filters, adjust appearance, or trigger audits using keyboard shortcuts.
-- **Modern Themes & Accents:** Fully responsive layouts with Dark, Light, and System themes, paired with Violet, Blue, or Teal accent options.
+- **Command Palette (`Ctrl+K` / `Cmd+K`):** Quickly switch dates, toggle filters, open Reports/Sessions/Settings, or trigger audits using keyboard shortcuts.
+- **Curated Theme & Scene Presets:** Five cohesive presets (**Alpine Indigo**, **Obsidian Amber**, **Cedar Emerald**, **Arctic Blue**, **Clean Studio**) pair tailored dark palettes and accents with `< 14 KB` `1280×720` static WebP backdrops (single-texture memory retention, zero `backdrop-filter` blur, `Still` 0-frame default with optional auto-pausing `Ambient` drift, plus Light and System modes).
+- **Zero-Work Background Tabs:** Closing SSE `EventSource` after a `2s` hidden grace period (`document.hidden`) and clearing JS `setInterval` timers cuts background-tab renderer CPU to **`0.01%`** with `0` layouts, `0` style recalcs, and `0` SSE frames.
 
 ---
 
@@ -250,11 +251,13 @@ Data integrity is protected against power loss, blue screens, and unexpected reb
 
 - **Supported OS:** Windows 10, Windows 11 (x64)
 - **Runtime:** Python 3.10+ (Fully validated on Python 3.13)
-- **CPU Footprint:** $\approx 0.03\%$ of one CPU core (<1ms execution per tick)
-- **RAM Footprint:** $\approx 35\text{MB} - 50\text{MB}$ in daemon mode
-- **Test Suite Status:** **106 / 106 automated tests passing** across 17 test suites (storage, sensory, power events, distillation, API security, and dashboard integrity)
-- **Frontend Stack:** Vanilla ES6+ Modules, CSS Custom Properties, SVG Sprites (0 external dependencies, 0 build tools)
-- **Backend Stack:** FastAPI, Starlette SSE, Uvicorn, SQLite3, Win32 ctypes, PyCaw, Google GenAI SDK
+- **Backend / Engine Footprint:** `~0.15%` CPU and `~44.7 MB` Private RAM (`~59 MB` Working Set); steady-window caching cuts `get_active_window_info()` latency by **5.4x** (`0.019 ms` per tick) and `@functools.lru_cache` speeds up `_clean_title()` by **48.7x** (see [PERFORMANCE_OPTIMIZATION.md](PERFORMANCE_OPTIMIZATION.md))
+- **Frontend Dashboard Footprint (Chrome CDP Verified):**
+  - **Foreground (`Still` default):** **`0.39%`** tab renderer CPU, `1.21 MB` JS heap (`vs 0.60 MB` for `about:blank`), `17` style recalcs / 10s (down 97% from `628`)
+  - **Background Tab (`document.hidden`):** **`0.01%`** tab renderer CPU, `0` SSE messages (auto-disconnects after 2s), `0` layouts, `0` style recalcs, `0.00 ms` script time
+- **Test Suite Status:** **121 / 121 automated tests passing** across the full unit & integration test suite (storage, sensory, power events, distillation, API security, and dashboard integrity)
+- **Frontend Stack:** Vanilla ES6+ Modules, CSS Custom Properties, SVG Sprites, `< 14 KB` WebP Backdrops (0 external dependencies, 0 build tools)
+- **Backend Stack:** FastAPI, Starlette SSE (5s identical-window throttle), Uvicorn, SQLite3, Win32 ctypes, PyCaw, Google GenAI SDK
 
 ---
 
@@ -357,7 +360,7 @@ Every architectural invariant in the system is verified by a comprehensive autom
 ```powershell
 python -m unittest discover -s tests -p "test_*.py"
 ```
-**Results:** **106 / 106 tests passed in ~5.6s**, verifying:
+**Results:** **121 / 121 tests passed in ~3.3s**, plus Chrome CDP performance benchmarks (`active-still`, `active-ambient`, `background-hidden`) and desktop/mobile UI contract checks with `0` runtime errors, verifying:
 - Retroactive idle subtraction and process-matched audio detection
 - Hardware sleep/wake power boundary detection without executing system shutdowns
 - Cross-midnight session stitching and 04:00 AM cutoff handling

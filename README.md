@@ -2,17 +2,20 @@
 
 A Windows foreground-activity tracker with a local dashboard, computer-session history, and optional Gemini reports. It samples window titles and idle state; it does not record screens or keystrokes.
 
-Updated **2026-10-15**. See [implementation notes](IMPLEMENTATION_NOTES.md) for shipped behavior, [architecture](ARCHITECTURE.md) for internals, and [roadmap](ROADMAP.md) for remaining features.
+Updated **2026-12-14**. See [implementation notes](IMPLEMENTATION_NOTES.md) for shipped behavior, [architecture](ARCHITECTURE.md) for internals, [performance optimization](PERFORMANCE_OPTIMIZATION.md) for CPU/RAM benchmarks, and [roadmap](ROADMAP.md) for remaining features.
 
 ## Dashboard
 
-- A live **Current session** clock shows observed computer-use span, start time, and active percentage. It continues while you review earlier dates and pauses when tracker updates stop.
+- A live **Current session** clock shows observed computer-use span, start time, and active percentage (with CSS-contained second updates that avoid card reflows). It continues while you review earlier dates and pauses when tracker updates stop.
 - The **Sessions** tab lists saved sessions across dates, with active/away/gaming details, top app, and timeline links. Recorded sleep and confirmed shutdown/sign-out end a session; closing the dashboard does not.
+- A dedicated full-page **Reports** tab displays the daily Markdown executive chronicle with date switching, focus score badge, Copy Markdown, Download `.md`, and on-demand Audit triggering.
+- **Settings** lives in a clean topbar gear icon (`#settingsTopBtn`) rather than the sidebar, keeping navigation focused on Today, Timeline, Sessions, and Reports.
 - **Active Time** includes gaming. Work intent is separate; longest focus defaults to work with an Any focus option. The gauge and coaching text use measured activity instead of sample scores or trends.
-- Ribbon tooltips, drag range selection, explicit time inputs, and visible category/app filters synchronize daily metrics, timeline, categories, and top apps.
+- Ribbon tooltips, drag range selection, explicit time inputs, proportional category/app micro-bars, and visible category/app filters synchronize daily metrics, timeline, categories, and top apps.
 - Timeline corrections support undo and optional future rules. A tutorial can stay Media & Streaming while counting as work.
 - Whole-day work targets, targets for work blocks of at least 25 minutes, and gaming caps support presets, creation, editing, and removal.
-- Ctrl+K/Cmd+K opens navigation, filters, settings, and audit preview. Light/dark/system themes and three accents are available.
+- Ctrl+K/Cmd+K opens navigation, filters, Reports, Sessions, Settings, and audit preview.
+- **Theme & Scene** presets (**Alpine Indigo**, **Obsidian Amber**, **Cedar Emerald**, **Arctic Blue**, **Clean Studio**) pair curated palettes and accents with `< 14 KB` `1280×720` static WebP backdrops (single-texture memory retention, zero `backdrop-filter` blur, `Still` 0-frame default with optional auto-pausing `Ambient` drift, and Dark/Light/System modes).
 - Responsive controls and the desktop timeline/top-app split keep the dashboard easy to scan.
 
 ## Setup
@@ -79,12 +82,20 @@ Windows startup uses `launch_tracker.vbs`; `start_tracker.bat` uses the same lau
 
 Windowless launches write private rotating diagnostics to `data/runtime.log`, including startup and minute-level tracker health. Check this file if capture stops; a startup shortcut alone is not evidence of successful capture. Restart the tracker to activate these fixes. Missing records cannot be reconstructed from uptime or shutdown timestamps.
 
+## Performance and resource efficiency
+
+Measured over 10-second steady-state windows via Chrome DevTools Protocol (`SystemInfo.getProcessInfo`, `Performance.getMetrics`) and OS process counters (see [PERFORMANCE_OPTIMIZATION.md](PERFORMANCE_OPTIMIZATION.md)):
+
+- **Foreground dashboard (`Still` default)**: **`0.39%`** tab renderer CPU, `1.21 MB` JS heap (`vs 0.60 MB` for `about:blank`), `17` style recalcs / 10s (down from `628`), and `21.13 ms` main-thread task time / 10s (down from `458.93 ms`).
+- **Background tab (`document.hidden`)**: **`0.01%`** tab renderer CPU, **`0`** SSE messages (EventSource closes after a 2s grace window and reconnects automatically on tab focus), **`0`** layouts, **`0`** style recalcs, **`0.00 ms`** script time, and cleared `setInterval` timers.
+- **Python backend & sensory engine**: `~0.15%` CPU and `~44.7 MB` Private RAM (`~59 MB` Working Set). Steady-window `(hwnd, pid, title)` and PID caching make `get_active_window_info()` **5.4x faster** (`0.019 ms` per tick), `@functools.lru_cache` makes title cleaning **48.7x faster**, and identical-window SSE broadcasts are throttled to once every 5s.
+
 ## Verification and limits
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py"
 ```
 
-Latest validation: 106 Python tests, JavaScript syntax checks, and synthetic desktop/mobile interaction checks passed. Power-event mapping and the passive listener lifecycle were tested without sleeping/shutting down the active PC. No real audit was sent during validation.
+Latest validation: **121 Python tests**, headless Chrome CDP performance benchmarks (`active-still`, `active-ambient`, `background-hidden`), and synthetic desktop/mobile UI verification checks passed with `0` runtime errors. Power-event mapping and the passive listener lifecycle were tested without sleeping/shutting down the active PC. No real audit was sent during validation.
 
 Sessions measure observed use, not uptime, screen-on time, or physical sitting. Audio and call-title heuristics can still overcount presence. Trends, heatmaps, a full rule editor, goal alerts, intent sessions, PWA, and local models remain in the roadmap.
