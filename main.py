@@ -618,9 +618,16 @@ def main():
     parser.add_argument("--watch", "-w", action="store_true", help="Live watch mode: automatically refresh status every N seconds")
     parser.add_argument("--interval", type=int, default=5, help="Refresh interval in seconds for --watch mode (default: 5)")
 
+    parser.add_argument("--demo", action="store_true", help="Serve the dashboard with synthetic sample data (no tracking, no external calls)")
+
     args = parser.parse_args()
 
     config = load_config()
+    if args.demo:
+        from core.demo import generate_demo_data, apply_demo_config
+        generate_demo_data()
+        config = apply_demo_config(config)
+        args.web = True
     storage = ActivityStorage(config.storage)
     auditor = DailyAuditor(config, storage)
     dispatcher = DeliveryDispatcher(config.delivery)
@@ -634,7 +641,9 @@ def main():
         pid_file = config.storage.temp_file_path.parent / "tracker.pid"
         is_tracking = False
         sensory = None
-        if acquire_pid_lock(pid_file):
+        if args.demo:
+            print("🎭 Demo mode: synthetic data only, tracking and external delivery disabled.")
+        elif acquire_pid_lock(pid_file):
             # Capture starts before recovery can contact any external service.
 
             def on_day_change(yesterday_str: str):
@@ -652,7 +661,7 @@ def main():
             start_previous_day_recovery(config, storage, auditor, dispatcher)
             is_tracking = True
             print(f"🚀 Sensory Tracking Engine active in background (saving to {config.storage.temp_file_path})")
-        else:
+        elif not args.demo:
             print("[Notice] Background tracking daemon is already active.")
 
         # Check if dashboard server is already running on the configured port

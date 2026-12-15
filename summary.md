@@ -251,7 +251,7 @@ Data integrity is protected against power loss, blue screens, and unexpected reb
 
 - **Supported OS:** Windows 10, Windows 11 (x64)
 - **Runtime:** Python 3.10+ (Fully validated on Python 3.13)
-- **Backend / Engine Footprint:** `~0.15%` CPU and `~44.7 MB` Private RAM (`~59 MB` Working Set); steady-window caching cuts `get_active_window_info()` latency by **5.4x** (`0.019 ms` per tick) and `@functools.lru_cache` speeds up `_clean_title()` by **48.7x** (see [PERFORMANCE_OPTIMIZATION.md](PERFORMANCE_OPTIMIZATION.md))
+- **Backend / Engine Footprint:** `~0.15%` CPU and `~44.7 MB` Private RAM (`~59 MB` Working Set); steady-window caching cuts `get_active_window_info()` latency by **5.4x** (`0.019 ms` per tick) and `@functools.lru_cache` speeds up `_clean_title()` by **48.7x** (see [PERFORMANCE_OPTIMIZATION.md](docs/PERFORMANCE_OPTIMIZATION.md))
 - **Frontend Dashboard Footprint (Chrome CDP Verified):**
   - **Foreground (`Still` default):** **`0.39%`** tab renderer CPU, `1.21 MB` JS heap (`vs 0.60 MB` for `about:blank`), `17` style recalcs / 10s (down 97% from `628`)
   - **Background Tab (`document.hidden`):** **`0.01%`** tab renderer CPU, `0` SSE messages (auto-disconnects after 2s), `0` layouts, `0` style recalcs, `0.00 ms` script time

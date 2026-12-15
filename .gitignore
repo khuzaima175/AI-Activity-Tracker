@@ -14,6 +14,7 @@ data/privacy.json
 data/*.pid
 data/*.pid.lock
 *.pid
+data/demo/
 data/archive/*
 !data/archive/.gitkeep
 daily_logs/*

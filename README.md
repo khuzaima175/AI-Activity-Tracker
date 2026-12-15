@@ -1,8 +1,21 @@
-# AI Activity Tracker
+﻿# AI Activity Tracker
 
 A Windows foreground-activity tracker with a local dashboard, computer-session history, and optional Gemini reports. It samples window titles and idle state; it does not record screens or keystrokes.
 
-Updated **2026-12-14**. See [implementation notes](IMPLEMENTATION_NOTES.md) for shipped behavior, [architecture](ARCHITECTURE.md) for internals, [performance optimization](PERFORMANCE_OPTIMIZATION.md) for CPU/RAM benchmarks, and [roadmap](ROADMAP.md) for remaining features.
+Updated **2026-12-14**. See [implementation notes](docs/IMPLEMENTATION_NOTES.md) for shipped behavior, [architecture](docs/ARCHITECTURE.md) for internals, [performance optimization](docs/PERFORMANCE_OPTIMIZATION.md) for CPU/RAM benchmarks, and [roadmap](docs/ROADMAP.md) for remaining features.
+
+**Platform:** Windows only (uses Win32 foreground-window, idle, and power APIs). Python 3.10+. Licensed under [MIT](LICENSE).
+
+![AI Activity Tracker Dashboard](assets/dashboard_preview.png)
+
+## Try it without tracking (demo mode)
+
+```powershell
+python -m pip install -r requirements.txt
+python main.py --demo
+```
+
+Open `http://127.0.0.1:8421`. Demo mode generates a week of **synthetic** activity and sample reports in `data/demo/` (git-ignored). It never starts tracking, never touches your real `data/` or `daily_logs/`, and disables Gemini, email, Discord, Telegram, and Supabase. The **Audit now** button needs a Gemini key and does nothing useful here; the pre-written sample reports show what audits look like.
 
 ## Dashboard
 
@@ -66,7 +79,7 @@ Exclusions remove app/title identity while recording anonymous continuity. Alias
 
 Dashboard **Audit now** previews the masked prompt, provider, and destinations. The single-use preview expires after three minutes; generation uses exactly that snapshot. Scheduled and CLI audits follow separate configured workflows. Optional Gemini, delivery, and Supabase synchronization send data externally when enabled. Local JSON and SQLite are not application-encrypted.
 
-Secrets, private rules, databases, generated activity reports, and test profiles are Git ignored. See the [targeted security review](SECURITY_REVIEW.md) for audit scope and limitations.
+Secrets, private rules, databases, generated activity reports, and test profiles are Git ignored. See the [targeted security review](docs/SECURITY_REVIEW.md) for audit scope and limitations.
 
 ## Phone and LAN access
 
@@ -84,7 +97,7 @@ Windowless launches write private rotating diagnostics to `data/runtime.log`, in
 
 ## Performance and resource efficiency
 
-Measured over 10-second steady-state windows via Chrome DevTools Protocol (`SystemInfo.getProcessInfo`, `Performance.getMetrics`) and OS process counters (see [PERFORMANCE_OPTIMIZATION.md](PERFORMANCE_OPTIMIZATION.md)):
+Measured over 10-second steady-state windows via Chrome DevTools Protocol (`SystemInfo.getProcessInfo`, `Performance.getMetrics`) and OS process counters (see [PERFORMANCE_OPTIMIZATION.md](docs/PERFORMANCE_OPTIMIZATION.md)):
 
 - **Foreground dashboard (`Still` default)**: **`0.39%`** tab renderer CPU, `1.21 MB` JS heap (`vs 0.60 MB` for `about:blank`), `17` style recalcs / 10s (down from `628`), and `21.13 ms` main-thread task time / 10s (down from `458.93 ms`).
 - **Background tab (`document.hidden`)**: **`0.01%`** tab renderer CPU, **`0`** SSE messages (EventSource closes after a 2s grace window and reconnects automatically on tab focus), **`0`** layouts, **`0`** style recalcs, **`0.00 ms`** script time, and cleared `setInterval` timers.
@@ -96,6 +109,15 @@ Measured over 10-second steady-state windows via Chrome DevTools Protocol (`Syst
 python -m unittest discover -s tests -p "test_*.py"
 ```
 
-Latest validation: **121 Python tests**, headless Chrome CDP performance benchmarks (`active-still`, `active-ambient`, `background-hidden`), and synthetic desktop/mobile UI verification checks passed with `0` runtime errors. Power-event mapping and the passive listener lifecycle were tested without sleeping/shutting down the active PC. No real audit was sent during validation.
+Latest validation: **123 Python tests**, headless Chrome CDP performance benchmarks (`active-still`, `active-ambient`, `background-hidden`), and synthetic desktop/mobile UI verification checks passed with `0` runtime errors. Power-event mapping and the passive listener lifecycle were tested without sleeping/shutting down the active PC. No real audit was sent during validation.
 
 Sessions measure observed use, not uptime, screen-on time, or physical sitting. Audio and call-title heuristics can still overcount presence. Trends, heatmaps, a full rule editor, goal alerts, intent sessions, PWA, and local models remain in the roadmap.
+
+
+### Known limitations
+
+- Windows only; physical sleep/reboot/lock behavior is not yet validated on real hardware.
+- Capture uses JSON for recovery with a SQLite mirror; the SQLite-only migration is unfinished. Data is not encrypted at rest.
+- Goal alerts, streaks, and a full correction-rule editor are planned (see [roadmap](docs/ROADMAP.md)).
+- Gemini reports need `GEMINI_API_KEY`; they send masked activity summaries to Google when enabled.
+
